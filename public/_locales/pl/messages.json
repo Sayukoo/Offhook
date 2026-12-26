@@ -1,8 +1,8 @@
 {
   "extName": {
-    "message": "Offhook dla TikTok: tryb skupienia"
+    "message": "Offhook: tryb skupienia na krótkie filmy"
   },
   "extDescription": {
-    "message": "Tryb skupienia na TikToku. Ukrywa feed Dla Ciebie, komentarze i liczniki. Limit dzienny, ciche godziny i zamek trudny do wyłączenia."
+    "message": "Ukrywa feed Dla Ciebie, komentarze i liczniki na komputerze. Limit dzienny, ciche godziny i zamek trudny do wyłączenia."
   }
 }

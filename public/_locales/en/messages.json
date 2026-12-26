@@ -1,8 +1,8 @@
 {
   "extName": {
-    "message": "Offhook for TikTok: Focus Mode"
+    "message": "Offhook: Focus Mode for Short Videos"
   },
   "extDescription": {
-    "message": "Distraction-free mode for TikTok. Hides the For You feed, comments and counters. Daily limit, quiet hours, hard-to-disable lock."
+    "message": "Hides the For You feed, comments and counters on desktop. Daily limit, quiet hours and a lock that is hard to turn off."
   }
 }

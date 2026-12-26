@@ -288,7 +288,7 @@ test('ustawienia: śmieci z magazynu są przycinane do zakresów', () => {
   assert.equal(dirty.strictLock, DEFAULT_SETTINGS.strictLock);
 });
 
-test('marka: interfejs bez cudzego znaku, sklep tylko w formule zgodności', () => {
+test('marka: interfejs, nazwa i krótki opis bez cudzego znaku', () => {
   const banned = /tik\s*tok|bytedance|douyin/i;
   const collect = (value) => {
     if (typeof value === 'string') return [value];
@@ -303,15 +303,10 @@ test('marka: interfejs bez cudzego znaku, sklep tylko w formule zgodności', () 
       }
     }
   }
-  // Własna nazwa w popupie zostaje czysta. Nazwa i krótki opis w sklepie
-  // muszą zawierać znak (inaczej nie ma czego znaleźć), ale nie mogą się
-  // od niego zaczynać ani składać starej nazwy produktu.
+  // Skarga właściciela znaku objęła tytuł i podtytuł w sklepie, więc oba
+  // muszą być od niego wolne tak samo jak popup.
   assert.equal(banned.test(BRAND.name), false, BRAND.name);
-  const listing = (text) => {
-    assert.equal(/^tik\s*tok/i.test(text), false, text);
-    assert.equal(/tik\s*tok[\s-]*unhook/i.test(text), false, text);
-    assert.match(text, /tiktok/i, text);
-  };
+  const listing = (text) => assert.equal(banned.test(text), false, text);
   listing(BRAND.storeName);
   listing(BRAND.storeSummary);
   assert.ok(BRAND.storeName.length <= 45, 'limit nazwy w Chrome Web Store');

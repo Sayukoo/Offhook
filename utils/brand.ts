@@ -4,14 +4,14 @@
 // Wyjątek: nazwa i krótki opis w sklepie leżą też w public/_locales/*/messages.json
 // (wymóg przeglądarki); `npm test` sprawdza, że angielska wersja zgadza się z tym plikiem.
 //
-// Nazwa w interfejsie (name) nie zawiera cudzego znaku. Nazwa i krótki opis
-// w sklepie zawierają go raz, w formule „for / dla” — po to, żeby dało się
-// wtyczkę znaleźć. Nie zaczynają się od niego i nie wracają do starej nazwy.
+// Ani interfejs, ani nazwa i krótki opis w sklepie nie zawierają cudzego znaku.
+// Skarga z listopada 2026 dotyczyła właśnie tytułu i podtytułu. Dla jakiej strony
+// jest wtyczka, mówi rzeczowo tylko długi opis (promo/STORE_LISTING.md).
 export const BRAND = {
   name: 'Offhook',
-  storeName: 'Offhook for TikTok: Focus Mode',
+  storeName: 'Offhook: Focus Mode for Short Videos',
   storeSummary:
-    'Distraction-free mode for TikTok. Hides the For You feed, comments and counters. Daily limit, quiet hours, hard-to-disable lock.',
+    'Hides the For You feed, comments and counters on desktop. Daily limit, quiet hours and a lock that is hard to turn off.',
   logPrefix: '[Offhook]',
   colors: {
     ink: '#0E0F13',

@@ -10,11 +10,9 @@ wypełniasz tylko długi opis, grafiki i formularz prywatności.
    jest możliwe tylko przez nową, nienaruszającą wersję pod nową nazwą paczki.
    W panelu: „New item” i wgranie `offhook-2.0.0-chrome.zip`. Nowa pozycja
    dostanie nowe ID, więc ustawienia użytkowników ze starej się nie przeniosą.
-2. **Znak w nazwie i krótkim opisie jest raz, po własnej marce.** Paczka ma
-   już `Offhook for TikTok` / `Offhook dla TikTok`. Nie dopisuj starej nazwy
-   produktu i nie zaczynaj żadnego pola od cudzego znaku. Grafiki i film go
-   nie zawierają — zostaw je tak. Słowo na obrazku nic nie daje wyszukiwarce,
-   a skarga łatwo się o nie zaczepia.
+2. **Nazwa i krótki opis są bez cudzego znaku.** Skarga objęła tytuł, podtytuł
+   i opis, więc nie dopisuj go tam z powrotem. Grafiki i film też go nie
+   zawierają. Dla jakiej strony jest wtyczka, mówi tylko długi opis.
 3. **Stara pozycja.** Google nie pozwala trzymać dwóch wtyczek, które robią to
    samo. Gdy Offhook przejdzie review: w starej pozycji dopisz na górze opisu
    link do nowej, opublikuj tę zmianę, a potem starą wycofaj.
@@ -35,7 +33,7 @@ wypełniasz tylko długi opis, grafiki i formularz prywatności.
 | Miniatura filmu na YouTube | `promo/en/video-thumbnail-1280x720.png` | `promo/pl/video-thumbnail-1280x720.png` |
 
 Film nie ma dźwięku i na klatkach nie ma cudzej nazwy. Proponowany tytuł na YouTube:
-`Offhook for TikTok: focus mode` (PL: `Offhook dla TikTok: tryb skupienia`).
+`Offhook: focus mode for short videos` (PL: `Offhook: tryb skupienia na krótkie filmy`).
 
 Polską wersję opisu i grafik dodasz w panelu po wybraniu języka „Polish”
 (jest dostępny, bo paczka ma `_locales/pl`).
@@ -45,13 +43,13 @@ Polską wersję opisu i grafik dodasz w panelu po wybraniu języka „Polish”
 **Name** (z paczki)
 
 ```
-Offhook for TikTok: Focus Mode
+Offhook: Focus Mode for Short Videos
 ```
 
 **Summary** (z paczki)
 
 ```
-Distraction-free mode for TikTok. Hides the For You feed, comments and counters. Daily limit, quiet hours, hard-to-disable lock.
+Hides the For You feed, comments and counters on desktop. Daily limit, quiet hours and a lock that is hard to turn off.
 ```
 
 **Category:** Productivity → Tools (alternatywnie Lifestyle → Well-being)
@@ -59,7 +57,7 @@ Distraction-free mode for TikTok. Hides the For You feed, comments and counters.
 **Description**
 
 ```
-Offhook hides the For You feed on TikTok in your desktop browser. It also hides comments and like counters, sets a daily time limit, and blocks the site during quiet hours. Free, open source, no account.
+Offhook hides the For You feed on tiktok.com in your desktop browser. It also hides comments and like counters, sets a daily time limit, and blocks the site during quiet hours. Free, open source, no account.
 
 The feed is built to hook you. Offhook is how you unhook: it strips out the parts of the site designed to keep you scrolling, and adds limits that are deliberately hard to talk your way out of.
 
@@ -104,7 +102,7 @@ PRIVATE BY DESIGN
 • Open source.
 
 GOOD TO KNOW
-• Works only on tiktok.com, on a computer. It does not change the phone app and does nothing on other sites.
+• Works only on that one website, on a computer. It does not change the phone app and does nothing on other sites.
 • Like any extension, it can still be removed from the browser's extensions page. Offhook makes switching off slow and deliberate; it is not parental control.
 • English and Polish.
 
@@ -116,19 +114,19 @@ Offhook is an independent project. It is not affiliated with, endorsed by, or sp
 **Nazwa** (z paczki)
 
 ```
-Offhook dla TikTok: tryb skupienia
+Offhook: tryb skupienia na krótkie filmy
 ```
 
 **Krótki opis** (z paczki)
 
 ```
-Tryb skupienia na TikToku. Ukrywa feed Dla Ciebie, komentarze i liczniki. Limit dzienny, ciche godziny i zamek trudny do wyłączenia.
+Ukrywa feed Dla Ciebie, komentarze i liczniki na komputerze. Limit dzienny, ciche godziny i zamek trudny do wyłączenia.
 ```
 
 **Opis**
 
 ```
-Offhook ukrywa feed Dla Ciebie na TikToku w przeglądarce na komputerze. Chowa też komentarze i liczniki polubień, ustawia dzienny limit czasu i zamyka stronę w cichych godzinach. Za darmo, z otwartym kodem, bez konta.
+Offhook ukrywa feed Dla Ciebie na tiktok.com w przeglądarce na komputerze. Chowa też komentarze i liczniki polubień, ustawia dzienny limit czasu i zamyka stronę w cichych godzinach. Za darmo, z otwartym kodem, bez konta.
 
 Feed ma cię złapać na haczyk. Offhook pomaga się z niego zerwać: zdejmuje ze strony to, co ma cię trzymać przy przewijaniu, i dodaje limity, z których celowo trudno się wykręcić.
 
@@ -173,7 +171,7 @@ PRYWATNOŚĆ
 • Otwarty kod.
 
 WARTO WIEDZIEĆ
-• Działa tylko na tiktok.com, na komputerze. Nie zmienia aplikacji w telefonie i nic nie robi na innych stronach.
+• Działa tylko na tej jednej stronie, na komputerze. Nie zmienia aplikacji w telefonie i nic nie robi na innych stronach.
 • Jak każde rozszerzenie, da się go usunąć ze strony rozszerzeń przeglądarki. Offhook sprawia, że wyłączenie jest powolne i świadome; to nie jest kontrola rodzicielska.
 • Po polsku i po angielsku.
 
@@ -182,25 +180,22 @@ Offhook to niezależny projekt, niepowiązany z właścicielem znaku TikTok, ani
 
 ## Co tu jest świadomie, a czego nie ma
 
-Skarga dotyczyła tego, że produkt nazywał się cudzą marką (`TikTok Unhook`)
-w tytule, podtytule, opisie i treści. Wyszukiwarka sklepu, Google i czaty
-czytają głównie tytuł i krótki opis, więc znak jest tam z powrotem, ale:
+Skarga dotyczyła użycia cudzego znaku w tytule, podtytule, opisie i treści
+poprzedniej wersji. Dlatego:
 
-* własna nazwa jest pierwsza (`Offhook for TikTok`, nie `TikTok …`),
-* nazwa, krótki i długi opis mają razem najwyżej 5 wystąpień znaku, bo powyżej
-  tego progu Google zapowiada dokładniejszą kontrolę (keyword spam),
+* nazwa i krótki opis nie zawierają go wcale (pilnuje tego `npm test`),
+* długi opis podaje adres strony, na której wtyczka działa, i jedno zdanie,
+  że projekt nie jest powiązany z właścicielem znaku,
 * interfejs, ikona, zrzuty i film go nie pokazują.
 
-To nie usuwa ryzyka kolejnej skargi i nie jest poradą prawną. Pełnomocnik
-może zgłosić samo „for TikTok” w tytule. Zostawione jest to, bez czego
-wtyczki nie da się znaleźć, i zdjęte jest to, co wyglądało jak cudza marka.
+To zmniejsza ryzyko kolejnej skargi, ale go nie usuwa, i nie jest poradą prawną.
 
 ## Zakładka „Privacy practices”
 
 **Single purpose**
 
 ```
-Offhook has one purpose: helping the user limit distraction on TikTok (tiktok.com, desktop). It hides interface elements the user chooses (the For You feed, comments, counters, promotions) and enforces limits the user sets (daily time limit, quiet hours, entry pause), protected by a typing challenge and a waiting period so they are not switched off on impulse. Offhook is not affiliated with TikTok.
+Offhook has one purpose: helping the user limit distraction on one website, tiktok.com, on desktop. It hides interface elements the user chooses (the For You feed, comments, counters, promotions) and enforces limits the user sets (daily time limit, quiet hours, entry pause), protected by a typing challenge and a waiting period so they are not switched off on impulse. Offhook is not affiliated with TikTok.
 ```
 
 **Justification: storage**
