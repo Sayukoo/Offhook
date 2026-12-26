@@ -15,9 +15,12 @@ wypełniasz tylko długi opis, grafiki i formularz prywatności.
    produktu i nie zaczynaj żadnego pola od cudzego znaku. Grafiki i film go
    nie zawierają — zostaw je tak. Słowo na obrazku nic nie daje wyszukiwarce,
    a skarga łatwo się o nie zaczepia.
-3. **Link do repozytorium zostaw.** Adres na GitHubie nadal ma starą nazwę
-   i właśnie po niej ludzie oraz czaty nadal trafiają na projekt. Możesz
-   wkleić go jako stronę domową i jako politykę prywatności.
+3. **Stara pozycja.** Google nie pozwala trzymać dwóch wtyczek, które robią to
+   samo. Gdy Offhook przejdzie review: w starej pozycji dopisz na górze opisu
+   link do nowej, opublikuj tę zmianę, a potem starą wycofaj.
+4. **Adres repozytorium:** `https://github.com/Sayukoo/Offhook` jako strona
+   domowa, `https://github.com/Sayukoo/Offhook/blob/main/PRIVACY_POLICY.md`
+   jako polityka prywatności.
 
 ## Pliki
 
@@ -30,11 +33,6 @@ wypełniasz tylko długi opis, grafiki i formularz prywatności.
 | Duży kafelek 1400x560 | `promo/en/promo-marquee-1400x560.png` | `promo/pl/promo-marquee-1400x560.png` |
 | Film (link do YouTube) | `promo/en/offhook-promo-1920x1080.mp4` | `promo/pl/offhook-promo-1920x1080.mp4` |
 | Miniatura filmu na YouTube | `promo/en/video-thumbnail-1280x720.png` | `promo/pl/video-thumbnail-1280x720.png` |
-
-**Zrzut 2 (zamek) i film pokazują jeszcze stary zamek** („minuta wysiłku”, bez
-czekania). Przed wysłaniem do sklepu trzeba poprawić teksty w
-`scripts/promo/texts.js` i wygenerować je od nowa: `npm run promo`
-i `npm run promo:video`.
 
 Film nie ma dźwięku i na klatkach nie ma cudzej nazwy. Proponowany tytuł na YouTube:
 `Offhook for TikTok: focus mode` (PL: `Offhook dla TikTok: tryb skupienia`).
@@ -61,11 +59,16 @@ Distraction-free mode for TikTok. Hides the For You feed, comments and counters.
 **Description**
 
 ```
-Offhook is a distraction-free focus mode for TikTok on desktop (tiktok.com).
+Offhook hides the For You feed on TikTok in your desktop browser. It also hides comments and like counters, sets a daily time limit, and blocks the site during quiet hours. Free, open source, no account.
 
-The feed is built to hook you. Offhook is how you unhook from TikTok.
+The feed is built to hook you. Offhook is how you unhook: it strips out the parts of the site designed to keep you scrolling, and adds limits that are deliberately hard to talk your way out of.
 
-It strips out the parts of the site that are designed to keep you scrolling, and adds limits that are deliberately hard to talk your way out of. Offhook is not made by TikTok and is not endorsed by TikTok.
+USE IT TO
+• Turn off the For You page on a computer: the home page opens your own profile instead
+• Hide comments, like counts, LIVE, Explore, Friends, shop and sponsored blocks
+• Set a daily time limit that you cannot switch off on impulse
+• Close the site at night or during study and work hours
+• Stop doomscrolling without deleting your account
 
 A LOCK THAT FIGHTS BACK
 Most blockers are one click away from being off. Offhook is not.
@@ -93,7 +96,7 @@ Switch off what pulls you in, one toggle at a time:
 • red notification dots and the sidebar footer
 • search, behind a 30-character code
 • grayscale mode, so the whole site pulls less
-• optional: open your own profile instead of the home feed, skip videos below your own like and comment thresholds
+• videos below your own like and comment thresholds, skipped automatically
 
 PRIVATE BY DESIGN
 • No account, no analytics, no ads, no server.
@@ -101,11 +104,11 @@ PRIVATE BY DESIGN
 • Open source.
 
 GOOD TO KNOW
-• Made for tiktok.com on a computer. The install prompt names that site; Offhook does nothing anywhere else.
+• Works only on tiktok.com, on a computer. It does not change the phone app and does nothing on other sites.
 • Like any extension, it can still be removed from the browser's extensions page. Offhook makes switching off slow and deliberate; it is not parental control.
 • English and Polish.
 
-TikTok is a trademark of its owner. Offhook is an independent project and is not affiliated with, endorsed by, or sponsored by TikTok.
+Offhook is an independent project. It is not affiliated with, endorsed by, or sponsored by TikTok, a trademark of its owner.
 ```
 
 ## Polski
@@ -125,11 +128,16 @@ Tryb skupienia na TikToku. Ukrywa feed Dla Ciebie, komentarze i liczniki. Limit 
 **Opis**
 
 ```
-Offhook to tryb skupienia na TikToku na komputerze (tiktok.com).
+Offhook ukrywa feed Dla Ciebie na TikToku w przeglądarce na komputerze. Chowa też komentarze i liczniki polubień, ustawia dzienny limit czasu i zamyka stronę w cichych godzinach. Za darmo, z otwartym kodem, bez konta.
 
-Feed ma cię złapać na haczyk. Offhook pomaga odhaczyć się od TikToka.
+Feed ma cię złapać na haczyk. Offhook pomaga się z niego zerwać: zdejmuje ze strony to, co ma cię trzymać przy przewijaniu, i dodaje limity, z których celowo trudno się wykręcić.
 
-Zdejmuje ze strony to, co ma cię trzymać przy przewijaniu, i dodaje limity, z których celowo trudno się wykręcić. Offhooka nie zrobił TikTok i TikTok go nie poleca.
+UŻYJ GO, ŻEBY
+• Wyłączyć stronę Dla Ciebie na komputerze: strona główna otwiera wtedy twój profil
+• Ukryć komentarze, liczniki polubień, LIVE, Odkrywaj, Znajomych, sklep i bloki sponsorowane
+• Ustawić dzienny limit czasu, którego nie wyłączysz pod wpływem impulsu
+• Zamknąć stronę na noc albo na czas nauki i pracy
+• Skończyć z bezmyślnym przewijaniem bez usuwania konta
 
 ZAMEK, KTÓRY STAWIA OPÓR
 Większość blokad wyłącza się jednym kliknięciem. Offhooka nie.
@@ -157,7 +165,7 @@ Wyłączasz to, co cię wciąga, przełącznik po przełączniku:
 • czerwone kropki powiadomień i stopkę w panelu bocznym
 • wyszukiwarkę, za kodem z 30 znaków
 • skalę szarości, żeby cała strona mniej ciągnęła
-• opcjonalnie: otwieranie własnego profilu zamiast feedu, pomijanie filmów poniżej ustawionych progów polubień i komentarzy
+• filmy poniżej ustawionych progów polubień i komentarzy, pomijane automatycznie
 
 PRYWATNOŚĆ
 • Bez konta, bez analityki, bez reklam, bez serwera.
@@ -165,11 +173,11 @@ PRYWATNOŚĆ
 • Otwarty kod.
 
 WARTO WIEDZIEĆ
-• Zrobiony pod tiktok.com na komputer. Okno instalacji podaje tę stronę; nigdzie indziej Offhook nic nie robi.
+• Działa tylko na tiktok.com, na komputerze. Nie zmienia aplikacji w telefonie i nic nie robi na innych stronach.
 • Jak każde rozszerzenie, da się go usunąć ze strony rozszerzeń przeglądarki. Offhook sprawia, że wyłączenie jest powolne i świadome; to nie jest kontrola rodzicielska.
 • Po polsku i po angielsku.
 
-TikTok jest znakiem towarowym swojego właściciela. Offhook to niezależny projekt. Nie jest powiązany z TikTokiem, ani przez niego wspierany czy sponsorowany.
+Offhook to niezależny projekt, niepowiązany z właścicielem znaku TikTok, ani przez niego wspierany czy sponsorowany.
 ```
 
 ## Co tu jest świadomie, a czego nie ma
@@ -179,8 +187,8 @@ w tytule, podtytule, opisie i treści. Wyszukiwarka sklepu, Google i czaty
 czytają głównie tytuł i krótki opis, więc znak jest tam z powrotem, ale:
 
 * własna nazwa jest pierwsza (`Offhook for TikTok`, nie `TikTok …`),
-* w długim opisie znak pada kilka razy, tam gdzie mówi, dla jakiej strony
-  wtyczka jest, plus jedno zdanie, że to nie jest produkt właściciela,
+* nazwa, krótki i długi opis mają razem najwyżej 5 wystąpień znaku, bo powyżej
+  tego progu Google zapowiada dokładniejszą kontrolę (keyword spam),
 * interfejs, ikona, zrzuty i film go nie pokazują.
 
 To nie usuwa ryzyka kolejnej skargi i nie jest poradą prawną. Pełnomocnik
@@ -213,8 +221,7 @@ The content scripts run only on tiktok.com. They hide the page elements the user
 oświadczenia (brak sprzedaży danych, brak użycia poza głównym celem, brak
 oceny zdolności kredytowej).
 
-**Privacy policy URL:** adres pliku `PRIVACY_POLICY.md` w obecnym repozytorium.
-Nazwy repozytorium nie zmieniaj — stary adres nadal zbiera wyszukiwania.
+**Privacy policy URL:** `https://github.com/Sayukoo/Offhook/blob/main/PRIVACY_POLICY.md`
 
 ## Firefox (AMO)
 

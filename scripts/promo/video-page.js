@@ -88,7 +88,8 @@ function timeline(cfg) {
     lockLines.forEach((line, index) => rise(line, t, 16.0 + index * 1.45, 24, 0.55));
     const typing = seg(t, 15.4, 15.4 + cfg.ritualSeconds);
     const holding = t >= 15.4 + cfg.ritualSeconds + 0.25;
-    const frameIndex = holding ? cfg.phraseLength + 1 : Math.min(cfg.phraseLength, Math.floor(typing * (cfg.phraseLength + 1)));
+    const waiting = t >= 15.4 + cfg.ritualSeconds + 1;
+    const frameIndex = waiting ? cfg.phraseLength + 2 : holding ? cfg.phraseLength + 1 : Math.min(cfg.phraseLength, Math.floor(typing * (cfg.phraseLength + 1)));
     if (frameIndex !== ritualShown) {
       ritualImgs.forEach((img, index) => {
         img.style.visibility = index === frameIndex ? 'visible' : 'hidden';
@@ -150,6 +151,7 @@ export function buildVideoPage({ t, raw, phraseLength }) {
   const ritualImgs = [
     ...Array.from({ length: phraseLength + 1 }, (_, index) => `${raw}/ritual/${pad(index)}.png`),
     `${raw}/popup-hold.png`,
+    `${raw}/popup-wait.png`,
   ]
     .map((src) => `<img src="${src}" style="width:560px;visibility:hidden">`)
     .join('');
@@ -225,7 +227,7 @@ export function buildVideoPage({ t, raw, phraseLength }) {
 
   <div id="s4" class="scene">
     <div id="s4pop" style="position:absolute;left:190px;top:178px">
-      <div id="ritual" class="shot" style="position:relative;width:560px;height:760px;border-radius:26px;transform:rotate(-2deg)">${ritualImgs}</div>
+      <div id="ritual" class="shot" style="position:relative;width:560px;height:760px;border-radius:26px;background:#141416;transform:rotate(-2deg)">${ritualImgs}</div>
       <span id="speed" class="pill" style="left:24px;top:-22px;padding:9px 16px;font-size:17px;background:#fff;color:${C.ink}">${esc(v.s4speed.replace('{n}', String(speed)))}</span>
     </div>
     <div class="copy" style="left:900px;top:300px">

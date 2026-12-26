@@ -198,6 +198,15 @@ async function capturePopup(lang, dir, { ritualFrames }) {
     await popup.mouse.up();
     await popup.close();
 
+    // Po złożeniu prośby: ekran czekania (domyślnie 24 godziny).
+    await h.setGuard({ readyAt: Date.now() + 24 * 60 * 60 * 1000, ritualCount: 1 });
+    popup = await h.openPopup({ height: 620 });
+    await popup.locator('header button').last().click();
+    await popup.waitForSelector('h1.text-\\[17px\\]');
+    await settle(300);
+    await shell(popup).screenshot({ path: path.join(dir, 'popup-wait.png') });
+    await popup.close();
+
     fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ phraseLength: phrase.length }, null, 2));
   } finally {
     await h.close();

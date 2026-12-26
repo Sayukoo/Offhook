@@ -1,6 +1,8 @@
 # Offhook
 
-**Distraction-free focus mode for TikTok** (desktop, tiktok.com). Offhook hides the For You feed, comments and counters, and adds limits that are deliberately hard to talk your way out of. It is the extension for people trying to unhook from TikTok.
+**Offhook is a free browser extension that hides the TikTok For You feed on desktop.** It also hides comments and like counters, sets a daily time limit, and blocks the site during quiet hours, behind a lock that takes 24 hours to open. Works in Chrome, Edge and Firefox, only on tiktok.com.
+
+Offhook was previously called TikTok Unhook.
 
 Free and open source. No account, no analytics, no server. English and Polish.
 
@@ -67,6 +69,36 @@ Offhook is a browser extension, so the browser itself can still remove or disabl
 * Load the newest build first. With the extensions page blocked you cannot reload Offhook or manage any other extension.
 
 Its limits: an extension loaded from a folder in Chrome or Edge can still be removed from its toolbar menu; browser makers warn that blocking internal pages can be unreliable; an administrator can delete the registry entries by hand; and another browser is always another browser.
+
+## Questions
+
+### How do I hide or turn off the For You feed on TikTok on a computer?
+
+Install Offhook and keep the default settings. "Open my profile" sends the home page and the For You page to your own profile, or to Following if you are logged out, and "Hide For You" removes the button from the sidebar. Following and your profile stay available; search opens after typing a short code, which you can turn off.
+
+### Can I hide TikTok comments and like counts?
+
+Yes. Comments are hidden by default. Like, comment and share counts each have their own switch. You can also hide the action buttons altogether.
+
+### How do I set a daily TikTok time limit that I cannot just switch off?
+
+Turn on "Daily limit" and "Lock my settings". Once your minutes run out, the site is covered until midnight. Raising the limit takes three hand-typed sentences, a 24-hour wait and one more sentence. A 5-minute pass is available after typing a code that gets longer each time.
+
+### Can I block TikTok only at certain hours?
+
+Yes. "Quiet hours" covers the site between two hours every day, including overnight.
+
+### Does it work in the TikTok phone app?
+
+No. Offhook works on tiktok.com in a desktop browser. It cannot change the phone app.
+
+### Is it free, and does it collect data?
+
+It is free and has no ads, account, analytics or server. Settings stay in your browser. See the [privacy policy](PRIVACY_POLICY.md).
+
+### Jak wyłączyć stronę Dla Ciebie na TikToku na komputerze?
+
+Zainstaluj Offhook. Na domyślnych ustawieniach strona główna i Dla Ciebie przenoszą na twój profil, a komentarze są ukryte. Możesz też ukryć liczniki oraz włączyć dzienny limit i ciche godziny. Ma polski interfejs i jest darmowa.
 
 ## Compatibility
 

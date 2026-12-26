@@ -145,8 +145,8 @@ export function lock({ t, raw }) {
       ${header(22)}
       <h1>${lines(t.lockTitle)}<br><span class="hl">${esc(t.lockAccent)}</span> <span class="tail">${esc(t.lockTail)}</span></h1>
     </div>
-    ${popup({ src: `${raw}/popup-hold.png`, width: 318, height: 424, style: 'left:384px;top:338px;transform:rotate(5deg)' })}
-    ${popup({ src: `${raw}/popup-ritual.png`, width: 356, height: 474, style: 'left:84px;top:292px;transform:rotate(-3deg)' })}
+    ${popup({ src: `${raw}/popup-wait.png`, width: 322, height: 286, style: 'left:404px;top:404px;transform:rotate(5deg)' })}
+    ${popup({ src: `${raw}/popup-ritual.png`, width: 338, height: 444, style: 'left:84px;top:306px;transform:rotate(-3deg)' })}
     <div class="steps">${steps}</div>
     `
   );

@@ -100,12 +100,12 @@ unlock action does.
 ## Open-source code
 
 The source code is publicly available for inspection at:
-[https://github.com/Sayukoo/tiktok-unhook](https://github.com/Sayukoo/tiktok-unhook)
+[https://github.com/Sayukoo/Offhook](https://github.com/Sayukoo/Offhook)
 
 ## Contact
 
 For questions about this policy, open an issue at:
-[https://github.com/Sayukoo/tiktok-unhook/issues](https://github.com/Sayukoo/tiktok-unhook/issues)
+[https://github.com/Sayukoo/Offhook/issues](https://github.com/Sayukoo/Offhook/issues)
 
 Offhook is an independent project and is not affiliated with, endorsed by, or
 sponsored by the operator of any website it runs on. All trademarks belong to
