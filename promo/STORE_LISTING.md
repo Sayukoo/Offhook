@@ -31,6 +31,11 @@ wypełniasz tylko długi opis, grafiki i formularz prywatności.
 | Film (link do YouTube) | `promo/en/offhook-promo-1920x1080.mp4` | `promo/pl/offhook-promo-1920x1080.mp4` |
 | Miniatura filmu na YouTube | `promo/en/video-thumbnail-1280x720.png` | `promo/pl/video-thumbnail-1280x720.png` |
 
+**Zrzut 2 (zamek) i film pokazują jeszcze stary zamek** („minuta wysiłku”, bez
+czekania). Przed wysłaniem do sklepu trzeba poprawić teksty w
+`scripts/promo/texts.js` i wygenerować je od nowa: `npm run promo`
+i `npm run promo:video`.
+
 Film nie ma dźwięku i na klatkach nie ma cudzej nazwy. Proponowany tytuł na YouTube:
 `Offhook for TikTok: focus mode` (PL: `Offhook dla TikTok: tryb skupienia`).
 
@@ -64,10 +69,12 @@ It strips out the parts of the site that are designed to keep you scrolling, and
 
 A LOCK THAT FIGHTS BACK
 Most blockers are one click away from being off. Offhook is not.
-• To turn it off, or to loosen any limit, you type a sentence by hand. One letter unlocks per second, a typo rewinds eight letters, and pasting does not work.
-• Then you hold a button for three seconds. One last chance to change your mind.
-• Each attempt on the same day adds another sentence.
-It takes about a minute. That is usually enough for the urge to pass.
+• To turn it off, or to loosen any limit, you type three sentences by hand. One letter unlocks per second, a typo rewinds eight letters, and pasting does not work.
+• That only files a request. The lock opens 24 hours later (you can set 1 hour to 7 days), and only after one more sentence. Miss the one-hour slot and you start over.
+• Each request on the same day adds another sentence.
+• Turned everything off? Protection comes back by itself after 30 minutes.
+• Want no way out? Close the settings for 1 to 90 days. Until then there is nothing to type.
+The urge passes long before the lock opens.
 
 THREE WAYS TO CLOSE THE DOOR
 • Pause before entering: a short countdown before the site opens, once per tab.
@@ -126,10 +133,12 @@ Zdejmuje ze strony to, co ma cię trzymać przy przewijaniu, i dodaje limity, z 
 
 ZAMEK, KTÓRY STAWIA OPÓR
 Większość blokad wyłącza się jednym kliknięciem. Offhooka nie.
-• Żeby go wyłączyć albo poluzować limit, przepisujesz ręcznie zdanie. Co sekundę odblokowuje się jedna litera, literówka cofa o osiem liter, a wklejanie nie działa.
-• Potem trzymasz przycisk przez trzy sekundy. Ostatnia chwila, żeby zmienić zdanie.
-• Każda kolejna próba tego samego dnia to dodatkowe zdanie.
-Zajmuje to około minuty. Zwykle tyle wystarcza, żeby chęć minęła.
+• Żeby go wyłączyć albo poluzować limit, przepisujesz ręcznie trzy zdania. Co sekundę odblokowuje się jedna litera, literówka cofa o osiem liter, a wklejanie nie działa.
+• To dopiero prośba. Zamek otwiera się po 24 godzinach (możesz ustawić od godziny do 7 dni) i to po przepisaniu jeszcze jednego zdania. Masz na to godzinę, potem zaczynasz od nowa.
+• Każda kolejna prośba tego samego dnia to dodatkowe zdanie.
+• Wszystko wyłączone? Ochrona wraca sama po 30 minutach.
+• Nie chcesz mieć wyjścia? Zamknij ustawienia na 1 do 90 dni. Do tego czasu nie ma czego przepisywać.
+Chęć mija dużo wcześniej, niż otwiera się zamek.
 
 TRZY SPOSOBY, ŻEBY ZAMKNĄĆ DRZWI
 • Pauza na wejściu: krótkie odliczanie, zanim strona się otworzy, raz na kartę.
@@ -183,13 +192,13 @@ wtyczki nie da się znaleźć, i zdjęte jest to, co wyglądało jak cudza marka
 **Single purpose**
 
 ```
-Offhook has one purpose: helping the user limit distraction on TikTok (tiktok.com, desktop). It hides interface elements the user chooses (the For You feed, comments, counters, promotions) and enforces limits the user sets (daily time limit, quiet hours, entry pause), protected by a typing challenge so they are not switched off on impulse. Offhook is not affiliated with TikTok.
+Offhook has one purpose: helping the user limit distraction on TikTok (tiktok.com, desktop). It hides interface elements the user chooses (the For You feed, comments, counters, promotions) and enforces limits the user sets (daily time limit, quiet hours, entry pause), protected by a typing challenge and a waiting period so they are not switched off on impulse. Offhook is not affiliated with TikTok.
 ```
 
 **Justification: storage**
 
 ```
-Stores the user's settings, today's usage counter for the daily limit, and the lock state (until when settings may be edited, until when a 5-minute pass is valid). Nothing leaves the browser.
+Stores the user's settings, today's usage counter for the daily limit, the lock state (until when settings may be edited, when a request to open them becomes ready, when protection comes back, until when a 5-minute pass is valid), and a copy of the settings from before the lock was opened, so that changing the computer clock does not bypass it. Nothing is sent to the developer.
 ```
 
 **Justification: host permission**

@@ -1,6 +1,6 @@
 # Privacy Policy — Offhook
 
-**Effective date:** November 23, 2026
+**Effective date:** December 26, 2026
 
 Offhook is an independent, open-source browser extension that provides a focus
 mode for TikTok on desktop (tiktok.com). It hides feeds, comments, counters,
@@ -28,9 +28,16 @@ All of it stays in the user's browser.
   site was open in a visible tab, a video count, and the time and length of
   the last session in `storage.local`.
 * **Lock state:** The extension stores in `storage.local` until when settings
-  may be edited, until when a "5 more minutes" pass is valid, and how many
-  unlock rituals and passes were completed on the current day. These are
-  timestamps and small counters.
+  may be edited, when a request to open them becomes ready, until when they
+  are closed with no way out, when protection comes back after being turned
+  off, until when a "5 more minutes" pass is valid, and how many requests and
+  passes were completed on the current day. These are timestamps and small
+  counters.
+* **Clock protection:** So that changing the computer clock does not open the
+  lock, the extension stores in `storage.local` the latest time it has seen
+  and a copy of the extension's own settings from before the lock was last
+  opened, with the time of opening. It checks only the computer's clock and
+  does not contact any time server.
 * **Page-local flags:** A few non-personal values are stored in the supported
   website's `localStorage` (whether background playback is enabled; whether
   the site was covered on the previous visit, so the cover can appear before
@@ -79,6 +86,16 @@ user changes or removes them. The usage counters and daily lock counters reset
 each day. Uninstalling the extension removes its extension storage. The small
 page-local flags may remain in the supported website's storage until the user
 clears that website's data through the browser.
+
+## Optional hard-lock script
+
+The source repository contains a separate Windows script
+(`scripts/hard-lock.ps1`) that is not part of the extension and runs only when
+the user starts it. It writes browser policies to the Windows registry and
+keeps a list of the entries it added, together with the time of a removal
+request, under `HKLM\SOFTWARE\Offhook`. It sends nothing over the network.
+Uninstalling the extension does not remove these entries; the script's own
+unlock action does.
 
 ## Open-source code
 

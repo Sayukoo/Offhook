@@ -74,7 +74,13 @@ export async function createHarness({ width = 1280, height = 800, scale = 1 } = 
     throw new Error('Brak .output/chrome-mv3. Najpierw: npm run build');
   }
   const manifest = JSON.parse(fs.readFileSync(path.join(BUILD, 'manifest.json'), 'utf8'));
-  const mock = fs.readFileSync(path.join(HERE, 'mock-site.html'), 'utf8');
+  // Dwa układy strony: starszy z czytelnymi klasami i obecny, w którym zostały
+  // same skróty klas i atrybuty data-e2e (stan strony z grudnia 2026).
+  const mocks = {
+    legacy: fs.readFileSync(path.join(HERE, 'mock-site.html'), 'utf8'),
+    current: fs.readFileSync(path.join(HERE, 'mock-site-current.html'), 'utf8'),
+  };
+  let layout = 'legacy';
   const stub = STUB.replace('__VERSION__', manifest.version);
 
   const browser = await chromium.launch({ channel: 'msedge', headless: true });
@@ -130,7 +136,7 @@ export async function createHarness({ width = 1280, height = 800, scale = 1 } = 
   // Makieta strony: atrapa API i content script idą jako pierwsze skrypty
   // w <head>, czyli w tym samym momencie co document_start w rozszerzeniu.
   const siteHtml = ({ keepPlaying }) =>
-    mock.replace(
+    mocks[layout].replace(
       '<!--HARNESS-->',
       [
         '<script src="/__stub.js"></script>',
@@ -163,6 +169,11 @@ export async function createHarness({ width = 1280, height = 800, scale = 1 } = 
     store,
     version: manifest.version,
 
+    /** Wybiera makietę strony: 'legacy' albo 'current'. */
+    setLayout(name) {
+      layout = name;
+    },
+
     /** Wstrzykuje też skrypt "graj dalej w tle" (w makiecie dzieli świat JS z content scriptem). */
     setKeepPlayingScript(enabled) {
       keepPlaying = enabled;
@@ -177,7 +188,7 @@ export async function createHarness({ width = 1280, height = 800, scale = 1 } = 
     settings: () => clone(store.sync[SETTINGS_KEY] || {}),
 
     async setGuard(patch, date = todayKey()) {
-      const current = store.local[GUARD_KEY] || { editUntil: 0, ritualCount: 0, passUntil: 0, passCount: 0 };
+      const current = store.local[GUARD_KEY] || {};
       await write('local', { [GUARD_KEY]: { ...current, ...patch, date } });
     },
     guard: () => clone(store.local[GUARD_KEY] || {}),

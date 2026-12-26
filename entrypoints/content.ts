@@ -10,6 +10,8 @@ import {
   getLastSession,
   saveLastSession,
   todayKey,
+  enforceTime,
+  EMPTY_GUARD,
   GuardState,
   TikTokUnhookSettings,
 } from '@/utils/storage';
@@ -19,6 +21,8 @@ import {
   WRAPPER_HIDE_ATTR,
   AD_BLOCK_ATTR,
   RECOMMEND_TAB_ATTR,
+  COMMENTS_ATTR,
+  SUGGESTED_ATTR,
   TEXT_HIDE_ATTRS,
 } from '@/utils/selectors';
 import { getT, TranslationStrings } from '@/utils/i18n';
@@ -137,14 +141,17 @@ export default defineContentScript({
       return href && href.startsWith('/@') && href.length > 2 ? href : null;
     };
 
-    // Budzet przekierowan jest sprawdzany przez wywolujacego (handleAutoRedirect),
-    // wiec ta funkcja go juz NIE konsumuje po raz drugi.
+    /** Link profilu jest, ale wskazuje na puste "/@": nikt nie jest zalogowany. */
+    const isLoggedOut = (): boolean =>
+      document.querySelector('[data-e2e="nav-profile"]')?.getAttribute('href') === '/@';
+
     let profilePollId: number | null = null;
 
     const redirectToProfile = () => {
       const href = getProfileHref();
       if (href) {
         console.log(LOG, `Redirecting to profile ${href}...`);
+        consumeRedirect();
         window.location.replace(href);
         return;
       }
@@ -154,7 +161,9 @@ export default defineContentScript({
       if (profilePollId !== null) return;
 
       let attempts = 0;
+      let loggedOutFor = 0;
       const MAX_ATTEMPTS = 40; // ~20s co 500ms
+      const LOGGED_OUT_ATTEMPTS = 8; // ~4s: tyle strona ma na dogranie konta
 
       const stopPolling = () => {
         if (profilePollId === null) return;
@@ -172,20 +181,25 @@ export default defineContentScript({
         }
 
         attempts++;
+        // Feed jest niewidoczny, ale jego film gra: bez tego bylo slychac dzwiek.
+        document.querySelectorAll('video').forEach((video) => video.pause());
+
         const foundHref = getProfileHref();
         if (foundHref) {
           stopPolling();
           console.log(LOG, `Redirecting to profile ${foundHref}...`);
+          consumeRedirect();
           window.location.replace(foundHref);
           return;
         }
 
-        if (attempts >= MAX_ATTEMPTS) {
+        // Bez profilu idziemy do Obserwowanych. Wczesniej po 20 sekundach
+        // czarnego ekranu odslanial sie feed, przed ktorym ta opcja ma chronic.
+        loggedOutFor = isLoggedOut() ? loggedOutFor + 1 : 0;
+        if (loggedOutFor >= LOGGED_OUT_ATTEMPTS || attempts >= MAX_ATTEMPTS) {
           stopPolling();
-          showFeedIfStuck();
-          console.warn(
-            LOG, 'Profile link (data-e2e="nav-profile") not found after 20s. Staying on current page.'
-          );
+          consumeRedirect();
+          redirectToFollowing();
         }
       }, 500);
     };
@@ -201,13 +215,18 @@ export default defineContentScript({
       // ma adres /@nazwa/live i zostaje dostepna.
       const isLiveHub = path === '/live' || path.startsWith('/live/');
       const isShopHub = path === '/shop' || path.startsWith('/shop/');
+      const isFriendsHub = path === '/friends' || path.startsWith('/friends/');
 
-      if (!isHome && !isExplore && !isLiveHub && !isShopHub) {
+      if (!isHome && !isExplore && !isLiveHub && !isShopHub && !isFriendsHub) {
         clearRedirectGuard();
         return;
       }
 
-      if ((isLiveHub && settings.hideLiveSidebar) || (isShopHub && settings.hideShop)) {
+      if (
+        (isLiveHub && settings.hideLiveSidebar) ||
+        (isShopHub && settings.hideShop) ||
+        (isFriendsHub && settings.hideFriends)
+      ) {
         if (!canRedirect()) {
           console.warn(LOG, 'Redirect loop detected - aborting redirect.');
           return;
@@ -218,12 +237,14 @@ export default defineContentScript({
       }
 
       if (isHome && settings.redirectToProfile) {
+        // Szukanie profilu juz trwa. Budzet zuzywa dopiero faktyczny skok: liczony
+        // tutaj konczyl sie po trzech zmianach ustawien i odslanial feed.
+        if (profilePollId !== null) return;
         if (!canRedirect()) {
           console.warn(LOG, 'Redirect loop detected - aborting redirect.');
           showFeedIfStuck();
           return;
         }
-        consumeRedirect();
         redirectToProfile();
         return;
       }
@@ -240,11 +261,88 @@ export default defineContentScript({
     };
 
     // 1b. Ukrywanie reklam i zakladki "You may like"
-    const AD_LABELS = ['Ad', 'Sponsored', 'Reklama', 'Sponsorowane'];
-    const RECOMMEND_TAB_LABELS = ['You may like', 'Może ci się spodobać', 'Możesz polubić'];
-    const COMMENTS_TAB_LABELS = ['Comments', 'Komentarze'];
+    // Etykiety porownujemy po normalizeLabel(): bez wielkosci liter i polskich
+    // znakow. TikTok zmienia pisownie ("Moze ci sie..." -> "To moze Ci sie...").
+    const AD_LABELS = ['ad', 'sponsored', 'reklama', 'sponsorowane', 'tresc sponsorowana'];
+    const RECOMMEND_TAB_LABELS = [
+      'you may like',
+      'to moze ci sie spodobac',
+      'moze ci sie spodobac',
+      'mozesz polubic',
+    ];
+    const COMMENTS_TAB_LABELS = ['comments', 'komentarze'];
+    const SUGGESTED_LABELS = ['suggested accounts', 'proponowane konta', 'sugerowane konta'];
+    const MAX_LABEL_LENGTH = 30;
+
+    /** Element z odtwarzaczem: granica, ktorej boczna kolumna nie moze objac. */
+    const PLAYER_SELECTOR =
+      '[data-e2e="feed-video"], [data-e2e="browse-video"], [data-e2e="anchoring-player-column"], ' +
+      '#column-list-container';
+    const TAB_BAR_SELECTOR = '[data-testid="tux-web-tab-bar"], [role="tab"]';
+
+    /**
+     * Najwiekszy przodek `el`, ktory nie zawiera niczego z `boundary`. TikTok nie
+     * nadaje juz klasom czytelnych nazw, wiec panel wyznaczamy z jego polozenia
+     * obok odtwarzacza. Bez granicy na stronie zwraca null: lepiej nie ukryc
+     * niczego, niz zgarnac cala strone.
+     */
+    const panelBeside = (el: Element, boundary: string): HTMLElement | null => {
+      let node = el;
+      for (let i = 0; i < 24; i++) {
+        const parent = node.parentElement;
+        if (!parent || parent === document.body) return null;
+        if (parent.querySelector(boundary)) {
+          return node instanceof HTMLElement && !node.querySelector('[data-e2e^="nav-"]') ? node : null;
+        }
+        node = parent;
+      }
+      return null;
+    };
+
+    const COMMENT_ANCHORS =
+      '[data-e2e="comment-sidebar"], [data-e2e^="comment-level-"], [data-e2e*="comment-list"]';
+
+    /** Oznacza panel komentarzy; ukrywa go CSS z generateStyles(). */
+    const markCommentPanels = (settings: TikTokUnhookSettings) => {
+      if (!settings.masterEnabled || !settings.hideComments) {
+        document.querySelectorAll(`[${COMMENTS_ATTR}]`).forEach((el) => el.removeAttribute(COMMENTS_ATTR));
+        return;
+      }
+      const anchor = document.querySelector(COMMENT_ANCHORS);
+      if (!anchor || anchor.closest(`[${COMMENTS_ATTR}]`)) return;
+      // Gdy polecane filmy maja zostac, chowamy sama liste, a nie kolumne z zakladkami.
+      const boundary = settings.hideAds ? PLAYER_SELECTOR : `${PLAYER_SELECTOR}, ${TAB_BAR_SELECTOR}`;
+      panelBeside(anchor, boundary)?.setAttribute(COMMENTS_ATTR, '1');
+    };
+
+    /** Sekcja "Proponowane konta" na profilu nie ma znacznika, tylko naglowek. */
+    const markSuggestedSection = (heading: Element) => {
+      let node: Element | null = heading;
+      for (let i = 0; i < 6 && node; i++) {
+        if (node.querySelector('[data-e2e="user-page"], [data-e2e="user-title"], [data-e2e^="nav-"]')) return;
+        if (node.querySelector('a[href^="/@"], [data-e2e="follow-button"]')) {
+          node.setAttribute(SUGGESTED_ATTR, '1');
+          return;
+        }
+        node = node.parentElement;
+      }
+    };
+
+    /** Tekst uzytkownikow: komentarz o tresci "ad" to nie etykieta reklamy. */
+    const USER_TEXT =
+      '[data-e2e^="comment-level-"], [data-e2e^="comment-username-"], [data-e2e*="video-desc"]';
 
     const hideAdCardNear = (labelEl: Element) => {
+      if (labelEl.closest(USER_TEXT)) return;
+      // Link "Reklama" w stopce prowadzi do oferty dla firm, a nie do filmu.
+      const link = labelEl.closest('a');
+      if (link && !/\/(video|photo)\//.test(link.getAttribute('href') || '')) return;
+      // W nowym ukladzie podpis filmu lezy w nakladce wspolnej dla calego feedu.
+      // Ukrycie jej zabraloby opis takze nastepnym filmom, wiec pomijamy film.
+      if (labelEl.closest(FEED_OVERLAY_SELECTOR)) {
+        skipActiveVideo('sponsored');
+        return;
+      }
       let node: Element | null = labelEl;
       for (let i = 0; i < 6 && node; i++) {
         if (node !== labelEl && node.querySelector('a, button')) {
@@ -274,12 +372,22 @@ export default defineContentScript({
       return cls.includes('active') || cls.includes('selected');
     };
 
+    /** Zakladki bywaja owiniete we wlasne kontenery, wiec szukamy do trzech poziomow w gore. */
     const findCommentsTab = (tabButton: Element): HTMLElement | null => {
-      const siblings = tabButton.parentElement ? Array.from(tabButton.parentElement.children) : [];
-      const found = siblings.find(
-        (el) => el !== tabButton && COMMENTS_TAB_LABELS.includes((el.textContent || '').trim())
-      );
-      return found instanceof HTMLElement ? found : null;
+      let node: Element | null = tabButton;
+      for (let i = 0; i < 4 && node?.parentElement; i++) {
+        for (const sibling of node.parentElement.children) {
+          if (sibling === node) continue;
+          const text = sibling.textContent || '';
+          if (text.length > MAX_LABEL_LENGTH || !COMMENTS_TAB_LABELS.includes(normalizeLabel(text))) continue;
+          const button = sibling.matches('button, [role="tab"]')
+            ? sibling
+            : sibling.querySelector('button, [role="tab"]') || sibling;
+          return button instanceof HTMLElement ? button : null;
+        }
+        node = node.parentElement;
+      }
+      return null;
     };
 
     /**
@@ -308,9 +416,20 @@ export default defineContentScript({
       }
       if (!tabButton) return;
 
+      // Komentarze i polecane maja zniknac: cala boczna kolumna jest wtedy pusta.
+      if (currentSettings?.hideComments) {
+        const column = panelBeside(tabButton, PLAYER_SELECTOR);
+        if (column) {
+          column.setAttribute(COMMENTS_ATTR, '1');
+          return;
+        }
+      }
+
       const commentsTab = findCommentsTab(tabButton);
       const alreadyHidden = tabButton.hasAttribute(RECOMMEND_TAB_ATTR);
-      const isSelected = looksSelected(tabButton);
+      // Nowe zakladki nie maja aria-selected; aktywna zdradza jej tresc.
+      const isSelected =
+        looksSelected(tabButton) || !!document.querySelector('[data-e2e="video-detail-related-video"]');
 
       // Nie chowamy zakladki, gdy nie mamy gdzie przeniesc uzytkownika.
       // Lepiej zostawic "You may like" na ekranie niz uwiezic go w sekcji,
@@ -356,12 +475,15 @@ export default defineContentScript({
     const MAX_SCAN_NODES = 4000;
 
     const scanForTextDistractions = (settings: TikTokUnhookSettings) => {
-      if (!settings.masterEnabled || !settings.hideAds) {
-        // Wylaczona opcja musi natychmiast odslanic to, co ostatnio ukrylo sie
-        // po tresci - inaczej efekt zostalby do momentu przeladowania strony.
-        if (document.querySelector(TEXT_HIDE_ATTRS)) clearTextHiddenMarks();
-        return;
+      const hideAds = settings.masterEnabled && settings.hideAds;
+      const hideSuggested = settings.masterEnabled && settings.hideSuggestedAccounts;
+      // Wylaczona opcja musi natychmiast odslanic to, co ostatnio ukrylo sie
+      // po tresci - inaczej efekt zostalby do momentu przeladowania strony.
+      if (!hideAds && document.querySelector(TEXT_HIDE_ATTRS)) clearTextHiddenMarks();
+      if (!hideSuggested) {
+        document.querySelectorAll(`[${SUGGESTED_ATTR}]`).forEach((el) => el.removeAttribute(SUGGESTED_ATTR));
       }
+      if (!hideAds && !hideSuggested) return;
       if (!document.body || document.hidden) return;
 
       // Chodzimy po wezlach TEKSTOWYCH, a nie po elementach. Przy ~15k
@@ -378,13 +500,16 @@ export default defineContentScript({
         const el = (node as Text).parentElement;
         if (!el || el.children.length !== 0) continue;
         if (el.hasAttribute(HIDDEN_MARK)) continue;
-        const text = (node.nodeValue || '').trim();
-        if (!text || text.length > 20) continue;
+        const raw = (node.nodeValue || '').trim();
+        if (!raw || raw.length > MAX_LABEL_LENGTH) continue;
+        const text = normalizeLabel(raw);
 
-        if (AD_LABELS.includes(text)) {
+        if (hideAds && AD_LABELS.includes(text)) {
           hideAdCardNear(el);
-        } else if (RECOMMEND_TAB_LABELS.includes(text)) {
+        } else if (hideAds && RECOMMEND_TAB_LABELS.includes(text)) {
           hideRecommendTab(el);
+        } else if (hideSuggested && SUGGESTED_LABELS.includes(text) && !el.closest(`[${SUGGESTED_ATTR}]`)) {
+          markSuggestedSection(el);
         }
       }
     };
@@ -489,6 +614,51 @@ export default defineContentScript({
     let consecutiveSkips = 0;
     let backoffUntil = 0;
 
+    /** Nowy uklad: liczniki i opis aktywnego filmu leza w jednej nakladce, poza karta. */
+    const FEED_OVERLAY_SELECTOR = '[data-e2e="anchoring-chrome-host"]';
+    /** Po zmianie filmu nakladka jeszcze chwile pokazuje liczby poprzedniego. */
+    const OVERLAY_SETTLE_MS = 900;
+    let activeVideoKey = '';
+    let activeVideoSince = 0;
+
+    /** Skan budza zmiany na stronie; tu prosimy o kolejny, gdy trzeba tylko poczekac. */
+    let rescanTimer: number | null = null;
+    const rescanIn = (ms: number) => {
+      if (rescanTimer !== null) return;
+      rescanTimer = window.setTimeout(() => {
+        rescanTimer = null;
+        scheduleTextScan();
+      }, ms);
+    };
+
+    const videoKey = (card: Element): string =>
+      card.querySelector('[data-player-item-id]')?.getAttribute('data-player-item-id') || card.id || '1';
+
+    /** Przechodzi do nastepnego filmu. Zwraca false, gdy teraz sie nie da. */
+    const skipActiveVideo = (reason: string): boolean => {
+      const now = Date.now();
+      if (now < backoffUntil || now - lastSkipAt < SKIP_COOLDOWN_MS) {
+        rescanIn(Math.max(backoffUntil - now, SKIP_COOLDOWN_MS));
+        return false;
+      }
+      const nextBtn = document.querySelector<HTMLButtonElement>('[data-e2e="feed-navigation-next"]');
+      if (!nextBtn || nextBtn.disabled) {
+        rescanIn(SKIP_COOLDOWN_MS);
+        return false;
+      }
+      lastSkipAt = now;
+      consecutiveSkips++;
+      console.log(LOG, `Skipping video (${reason}).`);
+      nextBtn.click();
+      if (consecutiveSkips >= STUCK_STREAK_THRESHOLD) {
+        backoffUntil = now + STUCK_BACKOFF_MS;
+        consecutiveSkips = 0;
+        console.log(LOG, 'Many skipped videos in a row - pausing briefly.');
+      }
+      rescanIn(SKIP_COOLDOWN_MS);
+      return true;
+    };
+
     const scanViralFilter = (settings: TikTokUnhookSettings) => {
       if (!settings.masterEnabled || !settings.viralFilterEnabled) return;
       if (!window.location.pathname.startsWith('/following')) return;
@@ -497,36 +667,37 @@ export default defineContentScript({
       // [data-e2e="recommend-list-item-container"] na stronie profilu
       // moglby zostac uznany za film i przeskakiwany.
       if (!document.querySelector('[data-e2e="feed-navigation-next"]')) return;
-      const now = Date.now();
-      if (now < backoffUntil) return;
-      if (now - lastSkipAt < SKIP_COOLDOWN_MS) return;
 
       const card = getActiveFeedCard();
-      if (!card || card.hasAttribute(VIRAL_CHECKED_MARK)) return;
+      if (!card) return;
+      const key = videoKey(card);
+      if (card.getAttribute(VIRAL_CHECKED_MARK) === key) return;
 
-      const likeEl = card.querySelector('[data-e2e$="like-count"]');
-      const likes = likeEl ? parseFormattedCount(likeEl.textContent || '') : null;
+      const now = Date.now();
+      if (key !== activeVideoKey) {
+        activeVideoKey = key;
+        activeVideoSince = now;
+      }
+
+      const inCard = card.querySelector('[data-e2e$="like-count"]');
+      const source = inCard ? card : document.querySelector(FEED_OVERLAY_SELECTOR);
+      if (!source) return;
+      if (!inCard && now - activeVideoSince < OVERLAY_SETTLE_MS) {
+        rescanIn(OVERLAY_SETTLE_MS);
+        return;
+      }
+
+      const likes = parseFormattedCount(source.querySelector('[data-e2e$="like-count"]')?.textContent || '');
       if (likes === null) return;
-
-      const commentEl = card.querySelector('[data-e2e$="comment-count"]');
-      const comments = commentEl ? parseFormattedCount(commentEl.textContent || '') ?? 0 : 0;
-
-      card.setAttribute(VIRAL_CHECKED_MARK, '1');
+      const comments =
+        parseFormattedCount(source.querySelector('[data-e2e$="comment-count"]')?.textContent || '') ?? 0;
 
       if (likes < settings.viralMinLikes && comments < settings.viralMinComments) {
-        const nextBtn = document.querySelector('[data-e2e="feed-navigation-next"]') as HTMLElement | null;
-        if (nextBtn) {
-          consecutiveSkips++;
-          lastSkipAt = now;
-          console.log(LOG, `Skipping non-viral video (${likes} likes, ${comments} comments).`);
-          nextBtn.click();
-          if (consecutiveSkips >= STUCK_STREAK_THRESHOLD) {
-            backoffUntil = now + STUCK_BACKOFF_MS;
-            consecutiveSkips = 0;
-            console.log(LOG, 'Many non-viral videos in a row - pausing skip briefly.');
-          }
-        }
+        // Karte oznaczamy dopiero po udanym przejsciu. Wczesniej film, ktorego nie
+        // dalo sie pominac od razu, zostawal na ekranie juz na stale.
+        if (skipActiveVideo(`${likes} likes, ${comments} comments`)) card.setAttribute(VIRAL_CHECKED_MARK, key);
       } else {
+        card.setAttribute(VIRAL_CHECKED_MARK, key);
         consecutiveSkips = 0;
       }
     };
@@ -728,90 +899,41 @@ export default defineContentScript({
           const orig = input.getAttribute('data-unhook-orig-placeholder');
           if (orig !== null && input.placeholder !== orig) input.placeholder = orig;
         }
-
-        if (!(input as any)._unhookLockFocusHandler) {
-          const focusHandler = (e: Event) => {
-            if (currentSettings?.masterEnabled && currentSettings?.searchUnlockChallenge && !isSearchUnlocked()) {
-              e.preventDefault();
-              e.stopPropagation();
-              input.blur();
-              openSearchUnlockModal(currentSettings.language);
-            }
-          };
-          (input as any)._unhookLockFocusHandler = focusHandler;
-          input.addEventListener('focus', focusHandler, true);
-          input.addEventListener('click', focusHandler, true);
-        }
-
-        const validateAndBlock = (e: Event): boolean => {
-          if (!currentSettings?.masterEnabled) return true;
-
-          if (currentSettings.searchUnlockChallenge && !isSearchUnlocked()) {
-            e.preventDefault();
-            e.stopPropagation();
-            e.stopImmediatePropagation();
-            input.blur();
-            openSearchUnlockModal(currentSettings.language);
-            return false;
-          }
-
-          return true;
-        };
-
-        if (!(input as any)._unhookKeydownHandler) {
-          const keydownHandler = (e: KeyboardEvent) => {
-            if (currentSettings?.masterEnabled && currentSettings?.searchUnlockChallenge && !isSearchUnlocked()) {
-              e.preventDefault();
-              e.stopPropagation();
-              input.blur();
-              openSearchUnlockModal(currentSettings.language);
-              return;
-            }
-            if (e.key === 'Enter') {
-              validateAndBlock(e);
-            }
-          };
-          (input as any)._unhookKeydownHandler = keydownHandler;
-          input.addEventListener('keydown', keydownHandler, true);
-        }
-
-        const form = input.closest('form');
-        if (form && !(form as any)._unhookSubmitHandler) {
-          const submitHandler = (e: Event) => {
-            validateAndBlock(e);
-          };
-          (form as any)._unhookSubmitHandler = submitHandler;
-          form.addEventListener('submit', submitHandler, true);
-
-          const submitBtn = form.querySelector('button[type="submit"], [data-e2e="search-box-button"]');
-          if (submitBtn && !(submitBtn as any)._unhookClickHandler) {
-            const clickHandler = (e: Event) => {
-              validateAndBlock(e);
-            };
-            (submitBtn as any)._unhookClickHandler = clickHandler;
-            submitBtn.addEventListener('click', clickHandler, true);
-          }
-        }
-      });
-
-      const standaloneSearchBtns = document.querySelectorAll<HTMLElement>(
-        'button[data-e2e="search-box-button"], [data-e2e="nav-search"], a[href*="/search"]'
-      );
-      standaloneSearchBtns.forEach((btn) => {
-        if (!(btn as any)._unhookStandaloneSearchHandler) {
-          const clickHandler = (e: Event) => {
-            if (currentSettings?.masterEnabled && currentSettings?.searchUnlockChallenge && !isSearchUnlocked()) {
-              e.preventDefault();
-              e.stopPropagation();
-              e.stopImmediatePropagation();
-              openSearchUnlockModal(currentSettings.language);
-            }
-          };
-          (btn as any)._unhookStandaloneSearchHandler = clickHandler;
-          btn.addEventListener('click', clickHandler, true);
-        }
       });
     };
+
+    // Jeden zestaw nasluchow na oknie zamiast podpinania sie do kazdego pola
+    // osobno. Pola i przyciski szukania pojawiaja sie z opoznieniem i sa
+    // podmieniane przy nawigacji, a skan, ktory je podpinal, chodzil co ponad
+    // sekunde: w tej przerwie dalo sie szukac mimo blokady.
+    const SEARCH_INPUTS =
+      'input[data-e2e="search-user-input"], input[type="search"], form[action*="/search"] input';
+    const SEARCH_CLICKABLE =
+      '[data-e2e="search-box-button"], [data-e2e="nav-search"], form[action*="/search"], ' +
+      '[data-e2e="search-box"], a[href*="/search"]';
+
+    const guardSearchEvent = (event: Event) => {
+      if (!currentSettings?.masterEnabled || !currentSettings.searchUnlockChallenge || isSearchUnlocked()) return;
+      const target = event.target;
+      if (!(target instanceof Element) || target.closest(`[${OWN_UI_ATTR}]`)) return;
+
+      const input = target.closest<HTMLElement>(SEARCH_INPUTS);
+      if (!input && !target.closest(SEARCH_CLICKABLE)) return;
+      if (event.type === 'focusin' && !input) return;
+      if (event instanceof KeyboardEvent) {
+        if (event.key === 'Tab' || event.key === 'Escape') return;
+        if (!input && event.key !== 'Enter' && event.key !== ' ') return;
+      }
+
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      input?.blur();
+      // Samo wcisniecie przycisku myszy tylko odbiera fokus; okno otwiera klikniecie.
+      if (event.type !== 'mousedown') openSearchUnlockModal(currentSettings.language);
+    };
+    for (const type of ['mousedown', 'click', 'focusin', 'keydown', 'submit']) {
+      window.addEventListener(type, guardSearchEvent, true);
+    }
 
     let searchLockScreen: BlockScreen | null = null;
 
@@ -866,7 +988,7 @@ export default defineContentScript({
     const GUARD_CACHE_KEY = 'unhook_guard_cache_v1';
     const PASS_MINUTES = Math.round(PASS_MS / 60000);
 
-    let guardState: GuardState = { editUntil: 0, ritualCount: 0, passUntil: 0, passCount: 0 };
+    let guardState: GuardState = EMPTY_GUARD;
     let guardReady = false;
     let guardScreen: BlockScreen | null = null;
     let guardSignature = '';
@@ -1126,6 +1248,7 @@ export default defineContentScript({
     const startStatsTracking = async () => {
       if (statsStarted) return;
       statsStarted = true;
+      await enforceTime();
 
       const [stats, guard] = await Promise.all([addToDailyStats(0, 0), getGuardState()]);
       secondsToday = stats.seconds;
@@ -1168,6 +1291,8 @@ export default defineContentScript({
         // inaczej karta otwarta rano cofala licznik naliczony w innych kartach.
         // Wolane takze z zerami, bo zwraca licznik nowego dnia po polnocy.
         secondsToday = (await addToDailyStats(seconds, videos)).seconds;
+        // Powrot ochrony po tymczasowym wylaczeniu i pilnowanie zegara.
+        await enforceTime();
         evaluateGuard();
       };
 
@@ -1270,11 +1395,24 @@ export default defineContentScript({
 
     let followingExpanded = false;
 
-    const findSidebar = (): Element | null =>
-      document.querySelector('[class*="DivSideNavContainer"]') ||
-      document.querySelector('[data-e2e="nav-following"]')?.closest('nav') ||
-      document.querySelector('aside') ||
-      null;
+    /**
+     * Lewe menu. Starszy uklad mial czytelna klase; w nowym idziemy od pozycji
+     * menu w gore, dopoki nie wejdziemy na poziom z trescia strony.
+     * Nie szukamy po <aside>: dzis jest nim panel komentarzy.
+     */
+    const findSidebar = (): Element | null => {
+      const legacy = document.querySelector('[class*="DivSideNavContainer"]');
+      if (legacy) return legacy;
+      let node =
+        document.querySelector('[data-e2e="nav-following"], [data-e2e="nav-profile"]')?.parentElement ?? null;
+      let sidebar: Element | null = null;
+      while (node && node !== document.body && node.id !== 'app') {
+        if (node.querySelector(`[id^="main-content"], ${PLAYER_SELECTOR}`)) break;
+        sidebar = node;
+        node = node.parentElement;
+      }
+      return sidebar;
+    };
 
     const normalizeLabel = (text: string): string =>
       text
@@ -1668,6 +1806,7 @@ export default defineContentScript({
       removePageToast(PASS_TOAST_ID);
       clearGuardScreen();
       clearTextHiddenMarks();
+      document.querySelectorAll(`[${SUGGESTED_ATTR}]`).forEach((el) => el.removeAttribute(SUGGESTED_ATTR));
     };
 
     /**
@@ -1713,14 +1852,14 @@ export default defineContentScript({
     const WRAPPER_SCAN_INTERVAL_MS = 2500;
     const SIDEBAR_MARKERS =
       '[class*="DivSideNavContainer"], [class*="DivMainNavContainer"], ' +
-      '[class*="DivSideNavPlaceholderContainer"]';
+      '[class*="DivSideNavPlaceholderContainer"], [data-e2e^="nav-"], [data-e2e="side-nav-utilities"]';
 
     const touchesSidebar = (mutations: MutationRecord[]): boolean => {
       for (const m of mutations) {
         if (m.target instanceof Element && m.target.closest(SIDEBAR_MARKERS)) return true;
         for (const n of m.addedNodes) {
           if (!(n instanceof Element)) continue;
-          if (n.matches(SIDEBAR_MARKERS) || n.closest(SIDEBAR_MARKERS)) return true;
+          if (n.closest(SIDEBAR_MARKERS) || n.querySelector('[data-e2e="nav-foryou"]')) return true;
         }
       }
       return false;
@@ -1742,6 +1881,7 @@ export default defineContentScript({
         }
         countActiveVideo();
         scanForTextDistractions(s);
+        markCommentPanels(s);
         scanViralFilter(s);
         applyFollowingSectionCollapse(s);
         if (shouldRunSlowScan('promo')) markPromoElements(s);
@@ -1790,6 +1930,9 @@ export default defineContentScript({
 
       applyFollowingSectionCollapse(settings);
       markPromoElements(settings);
+      // Zakres panelu zalezy od dwoch opcji, wiec po zmianie liczymy go od nowa.
+      document.querySelectorAll(`[${COMMENTS_ATTR}]`).forEach((el) => el.removeAttribute(COMMENTS_ATTR));
+      markCommentPanels(settings);
       // Ustawienia zmienil uzytkownik - wszystko musi zadzialac natychmiast,
       // wiec i najwolniejsza regula leci w tym samym obrocie.
       markHiddenWrappers(settings, true);

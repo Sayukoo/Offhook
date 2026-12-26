@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <title>Short video feed (current layout mock)</title>
+    <!--
+      Makieta obecnego układu strony (grudzień 2026). Klasy są skrótami bez
+      znaczenia, liczniki i opis w feedzie leżą w nakładce poza kartą filmu,
+      a panel komentarzy na stronie filmu nie ma żadnego znacznika. Zagnieżdżenie
+      i atrybuty data-e2e odpowiadają żywej stronie; treść jest zmyślona.
+      Adres wybiera widok: /@ktos/video/1 to strona filmu, /@ktos to profil,
+      wszystko inne to feed.
+    -->
+    <!--HARNESS-->
+    <style>
+      body { margin: 0; background: #000; color: #fff; font: 14px sans-serif; }
+      .css-shell { display: flex; }
+      .css-side { width: 220px; }
+      main { flex: 1; display: flex; }
+      .css-player { flex: 1; position: relative; }
+      article { height: 90vh; }
+      aside, .css-col { width: 340px; }
+      h2 { margin: 0; font-size: 14px; }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div class="css-16h7wod">
+        <div class="css-shell">
+          <div class="css-1w5o2is"><div class="css-xp52n1 css-side">
+            <div class="css-1ynplqt">
+              <form action="/search" data-e2e="search-box"><input type="search" name="q" data-e2e="search-user-input" placeholder="Szukaj" /><button type="button" data-e2e="search-box-button">go</button></form>
+              <div><button type="button" data-e2e="nav-search">Szukaj</button></div>
+            </div>
+            <div class="css-phhxof">
+              <div class="css-faoyzz">
+                <h2><div class="css-i13p7k"><a data-e2e="nav-foryou" href="/">Dla Ciebie</a></div></h2>
+                <h2><div class="css-i13p7k"><a data-e2e="nav-explore" href="/explore">Odkryj</a></div></h2>
+                <h2><div class="css-i13p7k"><a data-e2e="nav-following" href="/following">Obserwowani<span class="TUXAlertBadgeDot TUXAlertBadgeDot--medium">•</span></a></div></h2>
+                <h2><div class="css-i13p7k"><a data-e2e="nav-live" href="/live">LIVE</a></div></h2>
+                <h2><div class="css-i13p7k"><a data-e2e="nav-profile" href="/@ja">Profil</a></div></h2>
+              </div>
+              <div class="css-flw">
+                <div class="css-h"><p>Obserwowane konta</p></div>
+                <div class="css-l"><a class="css-acc" href="/@mira">mira</a><a class="css-acc" href="/@olek">olek</a></div>
+              </div>
+              <div class="css-1yd1bio"><div class="css-foot"><span>Firma</span><span>Program</span><a href="/business/pl">Reklama</a><span data-e2e="copyright">© 2026</span></div></div>
+            </div>
+            <div class="css-1mxdta3"><div data-e2e="side-nav-utilities"><div><button data-e2e="side-nav-utilities-get-coin">Zdobądź Monety</button></div><div><button data-e2e="side-nav-utilities-get-app">Zdobądź aplikację</button></div></div></div>
+          </div></div>
+          <div id="view" style="flex: 1"></div>
+        </div>
+      </div>
+    </div>
+
+    <template id="feed">
+      <main id="main-content-homepage_follow">
+        <div class="css-player" data-e2e="anchoring-player-column">
+          <div id="column-list-container"></div>
+          <div data-e2e="anchoring-chrome-host"><div>
+            <div data-e2e="anchoring-description-layer"><div class="css-ad"></div><div data-e2e="multiline-text-content"><div data-e2e="video-desc">opis filmu</div></div></div>
+            <div data-e2e="anchoring-engagement-vertical"><section>
+              <div data-e2e="like-icon"><button>♥</button><strong data-e2e="like-count"></strong></div>
+              <div data-e2e="comment-icon"><button>💬</button><strong data-e2e="comment-count"></strong></div>
+              <div data-e2e="favorite-icon"><button>★</button><strong data-e2e="favorite-count">1540</strong></div>
+              <div data-e2e="share-icon"><button>➦</button><strong data-e2e="share-count">1157</strong></div>
+            </section></div>
+          </div></div>
+          <div data-e2e="anchoring-scroll-controls"><button data-e2e="feed-navigation-next">↓</button></div>
+        </div>
+        <aside><div><section data-e2e="comment-sidebar">
+          <div><span>Komentarze</span></div>
+          <div data-e2e="comment-list-scroll-container"><span data-e2e="comment-username-1">Twin</span><span data-e2e="comment-level-1">jaki to odcinek</span></div>
+        </section></div></aside>
+      </main>
+    </template>
+
+    <template id="video">
+      <main id="main-content-video_detail"><div class="css-shell" style="flex: 1">
+        <div class="css-player"><div id="column-list-container"><article data-e2e="recommend-list-item-container"><div>
+          <section data-e2e="feed-video" data-player-item-id="1"><div data-e2e="video-desc">opis</div></section>
+          <section class="css-bar">
+            <div data-e2e="like-icon"><strong data-e2e="like-count">12.8K</strong></div>
+            <div data-e2e="comment-icon"><strong data-e2e="comment-count">29</strong></div>
+          </section>
+        </div></article></div></div>
+        <div class="css-col"><div><div>
+          <div class="css-tabs">
+            <div><div><button data-testid="tux-web-tab-bar" id="tab-comments"><div><span>Komentarze</span></div></button></div></div>
+            <div><div><button data-testid="tux-web-tab-bar" id="tab-related"><div><span>To może Ci się spodobać</span></div></button></div></div>
+          </div>
+          <div id="panel"></div>
+        </div></div></div>
+      </div></main>
+    </template>
+
+    <template id="profile">
+      <main id="main-content-others_homepage"><div data-e2e="user-page" style="flex: 1">
+        <h1 data-e2e="user-title">mira</h1>
+        <h3><div><strong data-e2e="following-count">2</strong><span data-e2e="following">Obserwowani</span></div>
+          <div id="followers-box"><strong data-e2e="followers-count">98.2M</strong><span data-e2e="followers">Obserwujący</span></div>
+          <div><strong data-e2e="likes-count">473M</strong><span data-e2e="likes">Polubienia</span></div></h3>
+        <button data-e2e="show-suggested-accounts">+</button>
+        <div id="suggested"><div><div><p>Proponowane konta</p><a href="/suggested">Wyświetl wszystkie</a></div></div><div><a href="/@obcy">obcy</a></div></div>
+      </div></main>
+    </template>
+
+    <script>
+      const path = location.pathname;
+      const kind = /\/video\//.test(path) ? 'video' : /^\/@[^/]+$/.test(path) ? 'profile' : 'feed';
+      document.getElementById('view').append(document.getElementById(kind).content.cloneNode(true));
+      const $ = (selector) => document.querySelector(selector);
+
+      if (kind === 'feed') {
+        // Polubienia i komentarze kolejnych filmów. Film 2 jest sponsorowany.
+        const videos = window.__videos || [[12800, 29], [50000, 400], [90000, 900], [40, 1], [70, 2], [250000, 5000]];
+        const list = $('#column-list-container');
+        videos.forEach((_, index) => {
+          const card = document.createElement('article');
+          card.id = `one-column-item-${index}`;
+          card.dataset.e2e = 'recommend-list-item-container';
+          card.innerHTML = `<section data-e2e="feed-video" data-player-item-id="v${index}">film ${index}</section>`;
+          list.append(card);
+        });
+        window.__active = -1;
+        window.__history = [];
+        window.__go = (index) => {
+          if (index >= videos.length) return;
+          window.__active = index;
+          window.__history.push(index);
+          [...list.children].forEach((card, i) => { card.style.display = i === index ? 'block' : 'none'; });
+          // Nakładka dogania zmianę filmu z opóźnieniem, tak jak na stronie.
+          setTimeout(() => {
+            $('[data-e2e="like-count"]').textContent = videos[index][0] >= 1000 ? `${(videos[index][0] / 1000).toFixed(1)}K` : videos[index][0];
+            $('[data-e2e="comment-count"]').textContent = videos[index][1];
+            $('.css-ad').innerHTML = index === 2 ? '<span>Reklama</span>' : '';
+          }, 250);
+        };
+        $('[data-e2e="feed-navigation-next"]').onclick = () => window.__go(window.__active + 1);
+        window.__go(0);
+      }
+
+      if (kind === 'video') {
+        const panel = $('#panel');
+        const related = () => { panel.innerHTML = '<div><div data-e2e="video-detail-related-video">polecany film</div></div>'; };
+        $('#tab-related').onclick = related;
+        $('#tab-comments').onclick = () => {
+          panel.innerHTML = '<div><div><span>avatar</span><span data-e2e="comment-username-1">Twin</span><span data-e2e="comment-level-1">jaki to odcinek</span></div></div>';
+        };
+        related();
+      }
+    </script>
+  </body>
+</html>

@@ -1,5 +1,5 @@
 import { defineBackground } from 'wxt/sandbox';
-import { getSettings, saveSettings, clearLegacyStorage, updateGuardState } from '@/utils/storage';
+import { getSettings, saveSettings, clearLegacyStorage, enforceTime, updateGuardState } from '@/utils/storage';
 import { SETUP_WINDOW_MS } from '@/utils/guard';
 import { BRAND } from '@/utils/brand';
 
@@ -33,4 +33,6 @@ export default defineBackground(() => {
 
   // Przy starcie przegladarki migracja nie jest potrzebna - storage juz jest
   // spojne, a zapisywanie przy kazdym uruchomieniu tylko mnozylo operacje I/O.
+  // Sprawdzamy tylko, czy skończyło się tymczasowe wyłączenie ochrony.
+  browser.runtime.onStartup.addListener(() => void enforceTime());
 });

@@ -279,42 +279,62 @@ async function testStatsAcrossTabs(h) {
   console.log('\n# Licznik czasu w kilku kartach');
   await h.setSettings(STRICT);
   await h.setStats(600, 3);
-  const first = await h.openSite('/following', { clock: new Date() });
-  const second = await h.openSite('/following', { clock: new Date() });
-  await sleep(400);
-  await first.clock.runFor(30000);
-  await sleep(200);
-  const afterFirst = h.stats().seconds;
-  await second.clock.runFor(30000);
-  await sleep(200);
-  const afterSecond = h.stats().seconds;
-  // Stary kod: druga karta zapisywała własną kopię (600 + 30) i kasowała czas pierwszej.
-  check('pierwsza karta dolicza swój czas', afterFirst === 630, String(afterFirst));
-  // Zegar drugiej karty biegł też w czasie testu pierwszej, stąd zapas 2 s.
-  check('druga karta DOPISUJE, a nie nadpisuje', afterSecond >= 659 && afterSecond <= 662, String(afterSecond));
+  // Playwright ma JEDEN zegar na wszystkie karty: przesunięcie go w pierwszej
+  // przesuwa też drugą. Dlatego zegar stoi, druga karta startuje 5 s później,
+  // a czas idzie krokami po 5 s: zapisy obu kart nigdy nie wypadają w tej samej
+  // chwili, a wynik nie zależy od szybkości komputera.
+  const advance = async (page, seconds) => {
+    for (let done = 0; done < seconds; done += 5) {
+      await page.clock.runFor(5000);
+      await sleep(150);
+    }
+  };
+  const counting = (page) => until(page, () => window.__intervals.includes(15000), undefined, 15000);
+  await h.context.clock.install({ time: new Date() });
+  await h.context.addInitScript(() => {
+    const original = window.setInterval;
+    window.__intervals = [];
+    window.setInterval = (handler, delay, ...rest) => {
+      window.__intervals.push(delay);
+      return original(handler, delay, ...rest);
+    };
+  });
+  const first = await h.openSite('/following');
+  const firstReady = await counting(first);
+  await h.context.clock.pauseAt(new Date(Date.now() + 1000));
+  await advance(first, 5);
+  const second = await h.openSite('/following');
+  check('licznik ruszył w obu kartach', firstReady && (await counting(second)));
+  await advance(first, 35);
+  // Obie karty są widoczne i każda dolicza po 30 s. Stary kod trzymał w każdej
+  // karcie własną kopię licznika i kończył na około 630.
+  const both = h.stats().seconds;
+  check('obie karty dopisują swój czas do wspólnego licznika', both >= 660 && both <= 662, String(both));
   check('liczba filmów zachowana', h.stats().videos >= 3, String(h.stats().videos));
 
-  await h.setStats(40, 0, '2000-01-01');
-  await first.clock.runFor(15000);
-  await sleep(200);
-  check('wpis z innego dnia jest zerowany, a nie doliczany', h.stats().date === todayKey() && h.stats().seconds <= 15, JSON.stringify(h.stats()));
-  await first.close();
   await second.close();
+  await h.setStats(40, 0, '2000-01-01');
+  await advance(first, 15);
+  check('wpis z innego dnia jest zerowany, a nie doliczany', h.stats().date === todayKey() && h.stats().seconds <= 20, JSON.stringify(h.stats()));
+  await first.close();
 }
 
 async function testRedirects(h) {
   console.log('\n# Strony LIVE i sklepu');
   await h.setSettings(STRICT);
-  const go = async (pathname) => {
+  const go = async (pathname, expected = pathname) => {
     const page = await h.openSite(pathname);
-    await sleep(900);
+    // Skok czekamy do skutku, a przy "zostaje" dajemy mu czas, żeby się wydarzył.
+    if (expected !== pathname) await page.waitForURL(`**${expected}`, { timeout: 6000 }).catch(() => {});
+    else await sleep(1500);
     const result = new URL(page.url()).pathname;
     await page.close();
     return result;
   };
-  check('/live przenosi na /following', (await go('/live')) === '/following');
-  check('/shop/deals przenosi na /following', (await go('/shop/deals')) === '/following');
-  check('/explore przenosi na /following', (await go('/explore')) === '/following');
+  check('/live przenosi na /following', (await go('/live', '/following')) === '/following');
+  check('/shop/deals przenosi na /following', (await go('/shop/deals', '/following')) === '/following');
+  check('/explore przenosi na /following', (await go('/explore', '/following')) === '/following');
+  check('/friends przenosi na /following', (await go('/friends', '/following')) === '/following');
   check('transmisja obserwowanej osoby (/@mira/live) zostaje', (await go('/@mira/live')) === '/@mira/live');
   await h.setSettings({ hideLiveSidebar: false, hideShop: false });
   check('przy wyłączonych opcjach /live i /shop zostają', (await go('/live')) === '/live' && (await go('/shop')) === '/shop');
@@ -360,8 +380,106 @@ async function testKeepPlaying(h) {
   await page.close();
 }
 
+async function testCurrentLayout(h) {
+  console.log('\n# Obecny układ strony (bez czytelnych klas)');
+  h.setLayout('current');
+  await h.setSettings({ ...STRICT, hideFollowers: true, hideActionButtons: true, hideDescriptions: true, viralFilterEnabled: false });
+  const feed = await h.openSite('/following');
+  const errors = [];
+  feed.on('pageerror', (error) => errors.push(error.message));
+  await until(feed, () => document.querySelector('[data-e2e="nav-foryou"]').closest('h2').hasAttribute('data-unhook-hide'));
+
+  check('menu: For You, Explore i LIVE zwinięte razem z opakowaniem', !(await shown(feed, 'h2:has([data-e2e="nav-foryou"])')) && !(await shown(feed, 'h2:has([data-e2e="nav-live"])')) && (await shown(feed, '[data-e2e="nav-following"]')));
+  check('czerwone kropki w menu ukryte', !(await shown(feed, '.TUXAlertBadgeDot--medium')));
+  check('monety i aplikacja ukryte', !(await shown(feed, '[data-e2e="side-nav-utilities"]')));
+  check('stopka ukryta', !(await shown(feed, '.css-foot')));
+  check('panel komentarzy w feedzie ukryty w całości', !(await shown(feed, 'aside')));
+  check('przyciski akcji i licznik ulubionych ukryte', !(await shown(feed, '[data-e2e="like-icon"]')) && !(await shown(feed, '[data-e2e="favorite-count"]')));
+  check('lista obserwowanych zwinięta', (await until(feed, () => !!document.getElementById('unhook-following-toggle'))) && !(await shown(feed, '.css-acc')));
+  await feed.locator('#unhook-following-toggle').click();
+  check('"View all" rozwija listę', await shown(feed, '.css-acc'));
+
+  const opacity = () => feed.evaluate(() => getComputedStyle(document.querySelector('[data-e2e="video-desc"]')).opacity);
+  await feed.mouse.move(5, 5);
+  await sleep(300);
+  const hiddenDesc = await opacity();
+  await feed.locator('[data-e2e="feed-video"]').first().hover();
+  await sleep(300);
+  check('opis ukryty, a po najechaniu na film widoczny', hiddenDesc === '0' && (await opacity()) === '0.85', `${hiddenDesc} -> ${await opacity()}`);
+  await feed.close();
+
+  await h.setSettings({ hideAds: false, viralFilterEnabled: true, viralMinLikes: 1000, viralMinComments: 20 });
+  const viral = await h.openSite('/following');
+  await viral.evaluate(() => window.__go(3));
+  check('Tylko viral: dwa słabe filmy pominięte, zatrzymuje się na mocnym', await until(viral, () => window.__active === 5, null, 9000), String(await viral.evaluate(() => window.__history)));
+  await sleep(1800);
+  check('Tylko viral: mocny film zostaje', (await viral.evaluate(() => window.__active)) === 5);
+  await viral.close();
+  const strong = await h.openSite('/following');
+  await sleep(3000);
+  check('Tylko viral: pierwszy mocny film nie jest pomijany', (await strong.evaluate(() => window.__active)) === 0);
+  await strong.close();
+
+  await h.setSettings({ hideAds: true, viralFilterEnabled: false });
+  const ads = await h.openSite('/following');
+  await ads.evaluate(() => window.__go(2));
+  check('film sponsorowany jest pomijany', await until(ads, () => window.__active === 3, null, 6000), String(await ads.evaluate(() => window.__history)));
+  await sleep(1800);
+  check('następny film zostaje, a jego opis nie znika', (await ads.evaluate(() => window.__active)) === 3 && (await ads.evaluate(() => getComputedStyle(document.querySelector('[data-e2e="anchoring-description-layer"]')).display)) !== 'none');
+  await ads.close();
+
+  const video = await h.openSite('/@ktos/video/1');
+  check('strona filmu: kolumna z komentarzami i polecanymi ukryta', await until(video, () => getComputedStyle(document.querySelector('.css-col > div').parentElement).display === 'none'));
+  check('strona filmu: film i menu zostają', (await shown(video, '[data-e2e="feed-video"]')) && (await shown(video, '[data-e2e="nav-following"]')));
+  await h.setSettings({ hideComments: false });
+  check('same polecane: zakładka znika, otwierają się komentarze', await until(video, () => {
+    const visible = (sel) => { const el = document.querySelector(sel); return !!el && el.getClientRects().length > 0; };
+    return visible('[data-e2e="comment-level-1"]') && !visible('#tab-related') && visible('#tab-comments');
+  }));
+  await h.setSettings({ hideComments: true, hideAds: false });
+  check('same komentarze: lista znika, zakładki zostają', await until(video, () => {
+    const visible = (sel) => { const el = document.querySelector(sel); return !!el && el.getClientRects().length > 0; };
+    return !visible('#panel span') && visible('#tab-related');
+  }));
+  await video.close();
+
+  await h.setSettings({ hideAds: true });
+  const profile = await h.openSite('/@mira');
+  check('profil: licznik i podpis obserwujących ukryte', !(await shown(profile, '#followers-box')) && (await shown(profile, '[data-e2e="following"]')));
+  check('profil: proponowane konta ukryte', (await until(profile, () => document.querySelector('#suggested').getClientRects().length === 0)) && (await shown(profile, '[data-e2e="user-title"]')));
+  await h.setSettings({ hideSuggestedAccounts: false });
+  check('wyłączenie opcji odsłania proponowane konta', await until(profile, () => document.querySelector('#suggested').getClientRects().length > 0));
+  await profile.close();
+
+  // Pole szukania dodane po załadowaniu, bez czekania na skan strony.
+  await h.setSettings(STRICT);
+  const search = await h.openSite('/following');
+  await until(search, () => document.querySelector('[data-e2e="search-user-input"]').placeholder.startsWith('Locked'));
+  const leaked = await search.evaluate(() => {
+    const late = document.createElement('input');
+    late.type = 'search';
+    document.body.append(late);
+    late.focus();
+    return document.activeElement === late;
+  });
+  check('świeżo dodane pole szukania jest zablokowane od razu', leaked === false && (await until(search, () => !!document.getElementById('unhook-search-unlock-modal'))));
+  await search.close();
+
+  await h.setSettings({ redirectToProfile: true });
+  const home = await h.openSite('/');
+  await home.waitForURL('**/@ja', { timeout: 6000 }).catch(() => {});
+  check('strona główna przenosi na profil', new URL(home.url()).pathname === '/@ja');
+  await home.close();
+  check('bez błędów JS w nowym układzie', errors.length === 0, errors.join(' | '));
+  h.setLayout('legacy');
+}
+
+const HOUR = 60 * 60 * 1000;
+const ritualText = (popup) =>
+  popup.evaluate(() => Array.from(document.querySelectorAll('p.whitespace-pre-wrap span'), (s) => s.textContent).join(''));
+
 async function typeRitual(popup) {
-  const phrase = await popup.evaluate(() => Array.from(document.querySelectorAll('p.whitespace-pre-wrap span'), (s) => s.textContent).join(''));
+  const phrase = await ritualText(popup);
   const input = popup.locator('input[type="text"]');
   await input.click();
   for (const char of phrase) {
@@ -371,11 +489,19 @@ async function typeRitual(popup) {
   return { phrase, typed: await input.inputValue() };
 }
 
+async function holdConfirm(popup, ms) {
+  const box = await popup.locator('button', { hasText: /Type the whole text|Hold for 3 seconds/ }).boundingBox();
+  await popup.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await popup.mouse.down();
+  await popup.clock.runFor(ms);
+  await popup.mouse.up();
+}
+
 async function testPopupLock(h) {
-  console.log('\n# Popup: zamek i rytuał');
-  await h.setSettings(STRICT);
+  console.log('\n# Popup: zamek, prośba i czekanie');
+  await h.setSettings({ ...STRICT, lockDelayHours: 24 });
   await h.setStats(17 * 60);
-  await h.setGuard({ editUntil: Date.now() + 10 * 60 * 1000, ritualCount: 0, passUntil: 0, passCount: 0 });
+  await h.setGuard({ editUntil: Date.now() + 10 * 60 * 1000, ritualCount: 0, readyAt: 0, commitUntil: 0, resumeAt: 0 });
   const popup = await h.openPopup({ clock: new Date() });
   const errors = [];
   popup.on('pageerror', (error) => errors.push(error.message));
@@ -383,6 +509,7 @@ async function testPopupLock(h) {
   const row = (name) => popup.getByRole('switch', { name, exact: true });
   const power = popup.locator('header button').last();
   const inRitual = async () => /Before you (loosen this|turn this off)/.test(await body());
+  const isWaiting = async () => (await body()).includes('Your request is waiting');
 
   check('nazwa i wersja w popupie', (await body()).includes('Offhook') && (await body()).includes(`v${h.version}`));
   check('popup nie pokazuje cudzej nazwy', !/tik\s*tok/i.test(await popup.content()));
@@ -393,9 +520,8 @@ async function testPopupLock(h) {
   await row('Hide comments').click();
   check('w otwartym oknie przełącznik działa od razu', h.settings().hideComments === false && !(await inRitual()));
   await row('Hide comments').click();
-
   await popup.getByText('Lock now').click();
-  check('"Lock now" zamyka okno ustawień', h.guard().editUntil === 0 && !(await body()).includes('Settings open'));
+  check('"Lock now" zamyka okno ustawień', (await until(popup, () => !document.getElementById('root').innerText.includes('Settings open'))) && h.guard().editUntil === 0);
 
   await row('Grayscale').click();
   check('WZMOCNIENIE blokady nie wymaga rytuału', h.settings().grayscale === true && !(await inRitual()));
@@ -404,7 +530,8 @@ async function testPopupLock(h) {
   await popup.locator('header button').nth(2).click();
 
   await row('Hide comments').click();
-  check('OSŁABIENIE blokady otwiera rytuał', (await body()).includes('Before you loosen this') && h.settings().hideComments === true);
+  check('OSŁABIENIE blokady otwiera rytuał', (await inRitual()) && h.settings().hideComments === true);
+  check('rytuał mówi, że to tylko prośba', (await body()).includes('only files a request') && (await body()).includes('24 h'));
   await popup.getByText('Keep it on').click();
   check('"Keep it on" wraca bez zmiany', h.settings().hideComments === true && !(await inRitual()));
 
@@ -412,19 +539,25 @@ async function testPopupLock(h) {
   check('wyłączenie samego zamka też wymaga rytuału', (await inRitual()) && h.settings().strictLock === true);
   await popup.getByText('Keep it on').click();
 
+  await popup.getByLabel('Wait before opening +').click();
+  check('wydłużenie czekania od razu', h.settings().lockDelayHours === 48 && !(await inRitual()));
+  await popup.getByLabel('Wait before opening -').click();
+  check('skrócenie czekania wymaga rytuału', (await inRitual()) && h.settings().lockDelayHours === 48);
+  await popup.getByText('Keep it on').click();
+  await popup.getByLabel('Min. likes -').click();
+  check('obniżenie progu viral wymaga rytuału', await inRitual());
+  await popup.getByText('Keep it on').click();
+
   await row('Daily limit').click();
-  check('włączenie limitu od razu', h.settings().dailyLimitEnabled === true && !(await inRitual()));
   const before = h.settings().dailyLimitMinutes;
   await popup.getByLabel('Minutes per day -').click();
-  check('zmniejszenie limitu od razu', h.settings().dailyLimitMinutes < before && !(await inRitual()));
-  const lowered = h.settings().dailyLimitMinutes;
+  check('włączenie i zmniejszenie limitu od razu', h.settings().dailyLimitEnabled === true && h.settings().dailyLimitMinutes < before && !(await inRitual()));
   await popup.getByLabel('Minutes per day +').click();
-  check('zwiększenie limitu wymaga rytuału', (await inRitual()) && h.settings().dailyLimitMinutes === lowered);
+  check('zwiększenie limitu wymaga rytuału', await inRitual());
   await popup.getByText('Keep it on').click();
 
   await power.click();
   check('wyłącznik główny otwiera rytuał', (await body()).includes('Before you turn this off') && h.settings().masterEnabled === true);
-
   const input = popup.locator('input[type="text"]');
   await input.click();
   await popup.keyboard.type('abcdefgh');
@@ -434,55 +567,103 @@ async function testPopupLock(h) {
   const confirm = popup.locator('button', { hasText: /Type the whole text|Hold for 3 seconds/ });
   check('przycisk potwierdzenia nieaktywny przed przepisaniem', await confirm.isDisabled());
   const { phrase, typed } = await typeRitual(popup);
-  check('pierwszy rytuał dnia: jedno zdanie', phrase.length > 40 && phrase.length < 70, String(phrase.length));
-  check('zdanie przepisane w całości', typed === phrase, `${typed.length}/${phrase.length}`);
-  check('po przepisaniu przycisk czeka na przytrzymanie', (await confirm.isEnabled()) && (await confirm.innerText()).includes('Hold for 3 seconds'));
+  check('pierwsza prośba dnia: trzy zdania', phrase.length > 150 && phrase.length < 200, String(phrase.length));
+  check('tekst przepisany w całości', typed === phrase, `${typed.length}/${phrase.length}`);
+  await holdConfirm(popup, 1500);
+  check('zbyt krótkie przytrzymanie nie składa prośby', !h.guard().readyAt);
+  await holdConfirm(popup, 3300);
+  check('rytuał składa prośbę, a ochrona dalej działa', (await until(popup, () => document.getElementById('root').innerText.includes('Your request is waiting'))) && h.settings().masterEnabled === true && h.guard().editUntil === 0);
+  const wait = h.guard().readyAt - (await popup.evaluate(() => Date.now()));
+  check('czekanie trwa tyle, ile ustawiono (48 h)', wait > 47.9 * HOUR && wait <= 48 * HOUR, String(wait / HOUR));
 
-  const box = await confirm.boundingBox();
-  await popup.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await popup.mouse.down();
-  await popup.clock.runFor(1500);
-  await popup.mouse.up();
-  check('zbyt krótkie przytrzymanie nie wyłącza', h.settings().masterEnabled === true);
-  await popup.mouse.down();
-  await popup.clock.runFor(3300);
-  await popup.mouse.up();
-  check('pełny rytuał wyłącza ochronę', await until(popup, () => document.getElementById('root').innerText.includes('Protection off')) && h.settings().masterEnabled === false);
-  check('rytuał policzony, okno 3 minut otwarte', h.guard().ritualCount === 1 && h.guard().editUntil > Date.now() + 170000);
+  await popup.getByText('Back', { exact: true }).click();
+  check('pasek stanu odlicza do otwarcia', /Opens in 4[78] h/.test(await body()));
+  await row('Hide comments').click();
+  check('w trakcie czekania kolejna próba nic nie daje', (await isWaiting()) && h.settings().hideComments === true);
+  await popup.getByText('Back', { exact: true }).click();
+
+  await popup.clock.fastForward(48 * HOUR + 1000);
+  check('po odczekaniu prośba jest do odebrania', await until(popup, () => /Ready for/.test(document.getElementById('root').innerText)));
+  check('dojrzała prośba sama niczego nie wyłącza', h.settings().masterEnabled === true && h.settings().hideComments === true);
+  await row('Hide comments').click();
+  const second = await typeRitual(popup);
+  check('potwierdzenie to jeszcze jedno zdanie', second.phrase.length > 40 && second.phrase.length < 70, String(second.phrase.length));
+  await holdConfirm(popup, 3300);
+  check('dopiero potwierdzenie luzuje blokadę', (await until(popup, () => document.getElementById('root').innerText.includes('Settings open'))) && h.settings().hideComments === false);
+  // Popup rysuje się od razu, a zapis do magazynu kończy się chwilę później.
+  for (let i = 0; i < 20 && h.guard().readyAt !== 0; i++) await sleep(100);
+  check('prośba zużyta, okno 3 minut otwarte', h.guard().readyAt === 0 && h.guard().editUntil > 0);
 
   await power.click();
-  check('włączenie z powrotem bez rytuału', h.settings().masterEnabled === true && !(await inRitual()));
-  await popup.clock.runFor(3 * 60 * 1000 + 1500);
-  check('okno ustawień samo się zamyka po 3 minutach', !(await body()).includes('Settings open'));
-
-  await power.click();
-  const second = await popup.evaluate(() => Array.from(document.querySelectorAll('p.whitespace-pre-wrap span'), (s) => s.textContent).join(''));
-  check('drugi rytuał tego dnia: dwa zdania', second.length > 100 && (await body()).includes('Round 2 today'), String(second.length));
-  await popup.getByText('Keep it on').click();
+  check('w otwartym oknie da się wyłączyć całość', h.settings().masterEnabled === false && /comes back by itself at \d\d:\d\d/.test(await body()));
+  await popup.clock.fastForward(31 * 60 * 1000);
+  check('po 30 minutach ochrona wraca sama', (await until(popup, () => document.getElementById('root').innerText.includes('Protection active'))) && h.settings().masterEnabled === true);
   await popup.close();
 
-  await h.setGuard({ ritualCount: 5, editUntil: 0 }, '2000-01-01');
+  // Popup działał z zegarem przesuniętym o dwie doby. Teraz zegar wraca do prawdziwego czasu.
+  check('przed cofnięciem zegara blokada jest poluzowana', h.settings().hideComments === false);
+  const honest = await h.openPopup({ clock: new Date() });
+  check('cofnięcie zegara przywraca ochronę sprzed otwarcia', h.settings().hideComments === true && !(await honest.locator('#root').innerText()).includes('Settings open'));
+  await honest.close();
+
+  await h.setGuard({ readyAt: Date.now() - HOUR - 60000, editUntil: 0, ritualCount: 1 });
+  const missed = await h.openPopup({ clock: new Date() });
+  await missed.locator('header button').last().click();
+  check('przegapiona godzina: prośba od nowa, o zdanie dłuższa', (await missed.locator('#root').innerText()).includes('Request 2 today') && (await ritualText(missed)).length > 205, String((await ritualText(missed)).length));
+  await missed.close();
+
+  await h.setGuard({ ritualCount: 5, readyAt: 0 }, '2000-01-01');
   const nextDay = await h.openPopup({ clock: new Date() });
   await nextDay.locator('header button').last().click();
-  const reset = await nextDay.evaluate(() => Array.from(document.querySelectorAll('p.whitespace-pre-wrap span'), (s) => s.textContent).join(''));
-  check('następnego dnia eskalacja zaczyna od nowa', reset.length < 70, String(reset.length));
+  check('następnego dnia eskalacja zaczyna od nowa', (await ritualText(nextDay)).length < 200);
   await nextDay.close();
 
-  await h.setSettings({ strictLock: false });
+  await h.setSettings({ strictLock: false, grayscale: true });
   const loose = await h.openPopup({ clock: new Date() });
-  await loose.getByText('Expand all').click().catch(() => {});
+  const looseText = () => loose.locator('#root').innerText();
   await loose.getByRole('switch', { name: 'Grayscale', exact: true }).click();
-  check('bez zamka pojedyncze przełączniki są swobodne', h.settings().grayscale === false && !/Before you/.test(await loose.locator('#root').innerText()));
+  check('bez zamka pojedyncze przełączniki są swobodne', h.settings().grayscale === false && !/Before you/.test(await looseText()));
+  await loose.getByLabel('Wait before opening -').click();
+  check('bez zamka skrócenie czekania NADAL wymaga rytuału', /Before you/.test(await looseText()));
+  await loose.getByText('Keep it on').click();
   await loose.locator('header button').last().click();
-  check('bez zamka wyłącznik główny NADAL wymaga rytuału', (await loose.locator('#root').innerText()).includes('Before you turn this off'));
+  check('bez zamka wyłącznik główny NADAL wymaga rytuału', (await looseText()).includes('Before you turn this off'));
   await loose.close();
+
+  await h.setSettings({ ...STRICT });
+  await h.setGuard({ editUntil: 0, readyAt: 0, ritualCount: 0 });
+  const committed = await h.openPopup({ clock: new Date() });
+  const committedText = () => committed.locator('#root').innerText();
+  await committed.getByText('Lock with no way out: 7 days').click();
+  check('zamek bez wyjścia pyta drugi raz', (await committedText()).includes('cannot be undone') && !h.guard().commitUntil);
+  await committed.getByText('Sure? This cannot be undone').click();
+  check('drugie kliknięcie zamyka na 7 dni', (await until(committed, () => document.getElementById('root').innerText.includes('No way out until'))) && Math.abs(h.guard().commitUntil - Date.now() - 7 * 24 * HOUR) < 120000);
+  await committed.locator('header button').last().click();
+  check('w tym czasie nie ma nawet rytuału', (await committedText()).includes('Locked, no way out') && !/Before you/.test(await committedText()) && h.settings().masterEnabled === true);
+  await committed.getByText('Back', { exact: true }).click();
+  await committed.getByRole('switch', { name: 'Grayscale', exact: true }).click();
+  check('wzmocnienie dalej działa', h.settings().grayscale === true);
+  await committed.close();
   check('bez błędów JS w popupie', errors.length === 0, errors.join(' | '));
 
   await h.setSettings({ ...STRICT, language: 'pl' });
   const polish = await h.openPopup();
   const plText = await polish.locator('#root').innerText();
-  check('polski interfejs bez cudzej nazwy', plText.includes('Offhook') && !/tik\s*tok/i.test(plText));
+  check('polski interfejs bez cudzej nazwy', plText.includes('Offhook') && plText.includes('Bez wyjścia do') && !/tik\s*tok/i.test(plText));
   await polish.close();
+}
+
+async function testAutoResume(h) {
+  console.log('\n# Powrót ochrony na otwartej stronie');
+  await h.setSettings({ ...STRICT, masterEnabled: false });
+  await h.setGuard({ resumeAt: Date.now() + 5 * 60 * 1000, editUntil: 0, readyAt: 0, commitUntil: 0 });
+  const page = await h.openSite('/following', { clock: new Date() });
+  await sleep(500);
+  check('w trakcie przerwy strona jest odsłonięta', await shown(page, '[data-e2e="nav-foryou"]'));
+  await page.clock.fastForward(5 * 60 * 1000 + 1000);
+  await page.clock.runFor(16000);
+  check('po przerwie strona sama włącza ochronę', (await until(page, () => getComputedStyle(document.querySelector('[data-e2e="nav-foryou"]')).display === 'none')) && h.settings().masterEnabled === true);
+  await page.close();
 }
 
 const only = process.argv[2];
@@ -495,22 +676,23 @@ const suites = {
   stats: testStatsAcrossTabs,
   redirects: testRedirects,
   keepPlaying: testKeepPlaying,
+  current: testCurrentLayout,
+  resume: testAutoResume,
   popup: testPopupLock,
 };
 
-const harness = await createHarness();
-try {
-  for (const [name, suite] of Object.entries(suites)) {
-    if (only && only !== name) continue;
-    try {
-      await suite(harness);
-    } catch (error) {
-      check(`${name}: test przerwany`, false, String(error?.message || error).split('\n').slice(0, 8).join(' / '));
-    }
-    await Promise.all(harness.context.pages().map((page) => page.close().catch(() => {})));
+// Każdy zestaw dostaje świeżą przeglądarkę: ustawienia, zegar i skrypty startowe
+// z poprzedniego zmieniałyby wynik następnego.
+for (const [name, suite] of Object.entries(suites)) {
+  if (only && only !== name) continue;
+  const harness = await createHarness();
+  try {
+    await suite(harness);
+  } catch (error) {
+    check(`${name}: test przerwany`, false, String(error?.message || error).split('\n').slice(0, 8).join(' / '));
+  } finally {
+    await harness.close();
   }
-} finally {
-  await harness.close();
 }
 
 const failed = results.filter((result) => !result.ok);

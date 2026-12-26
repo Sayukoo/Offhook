@@ -22,6 +22,12 @@ export const WRAPPER_HIDE_ATTR = 'data-unhook-hide';
 /** Reklama / sponsorowane - ukrywane przez content script po tresci etykiety. */
 export const AD_BLOCK_ATTR = 'data-unhook-adblock';
 
+/** Panel komentarzy albo cala boczna kolumna filmu, wskazane przez content script. */
+export const COMMENTS_ATTR = 'data-unhook-comments';
+
+/** Sekcja "Proponowane konta", rozpoznana po naglowku. */
+export const SUGGESTED_ATTR = 'data-unhook-suggested';
+
 /** Zakladka "You may like" na stronie filmu. */
 export const RECOMMEND_TAB_ATTR = 'data-unhook-recommend-tab';
 
@@ -95,6 +101,8 @@ export const WRAPPED_HIDE_RULES: WrappedHideRule[] = [
     selector:
       '[data-e2e="top-right-action-bar-get-coin"], #top-right-get-coins-button, ' +
       '[data-e2e="get-coins-button"], [data-e2e="get-app-button"], ' +
+      '[data-e2e="side-nav-utilities"], [data-e2e="side-nav-utilities-get-coin"], ' +
+      '[data-e2e="side-nav-utilities-get-app"], ' +
       '[data-e2e="nav-get-coins"], [data-e2e="nav-get-app"], ' +
       'a[href*="/coin"], a[href*="coin_wallet"], a[href*="/app-download"], ' +
       'a[href*="/mobile-app"], a[href*="tiktok.com/download"], ' +
@@ -158,7 +166,7 @@ export function generateStyles(settings: TikTokUnhookSettings): string {
     [class*="DivSideNavContainer"] [class*="TUXAlertBadgeDot--"],
     [class*="DivMainNavContainer"] [class*="DivRedDotContainer"],
     [class*="DivSideNavContainer"] [class*="DivRedDotContainer"],
-    [data-e2e="nav-more-menu"] [class*="TUXAlertBadgeDot--"],
+    [data-e2e^="nav-"] [class*="TUXAlertBadgeDot--"],
     [data-e2e="nav-more-menu"] [class*="DivRedDotContainer"] {
       display: none !important;
     }
@@ -228,6 +236,15 @@ export function generateStyles(settings: TikTokUnhookSettings): string {
   //    "liczby serduszek i presje cyfr" w calym TikToku, nie tylko pod filmem.
   if (settings.hideLikeCount) {
     rules.push(countRule('like-count', 'likes-count'));
+    // Licznik ulubionych stoi w tym samym rzedzie co polubienia, a na kafelkach
+    // "Odkrywaj" polubienia maja wlasny znacznik.
+    rules.push(`
+      [data-e2e$="favorite-count"],
+      [data-e2e="undefined-count"],
+      [data-e2e="explore-card-like-container"] {
+        display: none !important;
+      }
+    `);
   }
   if (settings.hideCommentCount) {
     rules.push(countRule('comment-count', 'comments-count'));
@@ -247,6 +264,11 @@ export function generateStyles(settings: TikTokUnhookSettings): string {
   // 6b. PRZYCISKI AKCJI PRZY FILMIE (lajk / komentarz / udostepnij)
   if (settings.hideActionButtons) {
     rules.push(`
+      [data-e2e="anchoring-engagement-vertical"],
+      [data-e2e$="like-icon"],
+      [data-e2e$="comment-icon"],
+      [data-e2e$="favorite-icon"],
+      [data-e2e$="share-icon"],
       [class*="SectionActionBarContainer"],
       [class*="DivActionBarWrapper"] {
         display: none !important;
@@ -259,9 +281,15 @@ export function generateStyles(settings: TikTokUnhookSettings): string {
   //    i pole "dodaj komentarz" - trzeba ukryc caly panel boczny.
   if (settings.hideComments) {
     rules.push(`
+      [${COMMENTS_ATTR}="1"],
+      aside:has([data-e2e="comment-sidebar"]),
+      [data-e2e="comment-sidebar"],
+      [data-e2e="comment-list-scroll-container"],
+      [data-e2e^="comment-level-"],
+      [data-e2e^="comment-username-"],
+      [data-e2e^="comment-reply-"],
       [data-e2e="comment-list"],
       [data-e2e="search-comment-container"],
-      [data-e2e="comment-level-1"],
       [data-e2e="browse-comment-list"],
       [class*="DivCommentSidebarTransitionWrapper"],
       [class*="SectionCommentSidebarContainer"],
@@ -295,7 +323,9 @@ export function generateStyles(settings: TikTokUnhookSettings): string {
     // zamiast zostawiac display:none do przeladowania strony.
     rules.push(`
       [${AD_BLOCK_ATTR}="1"],
-      [${RECOMMEND_TAB_ATTR}="1"] {
+      [${RECOMMEND_TAB_ATTR}="1"],
+      [data-e2e="video-detail-related-video"],
+      [data-e2e="video-detail-side-banners"] {
         display: none !important;
       }
     `);
@@ -322,6 +352,8 @@ export function generateStyles(settings: TikTokUnhookSettings): string {
   // 12. SUGEROWANE (OBCE) KONTA
   if (settings.hideSuggestedAccounts) {
     rules.push(`
+      [${SUGGESTED_ATTR}="1"],
+      [data-e2e="show-suggested-accounts"],
       [data-e2e="suggest-accounts"],
       [data-e2e="suggested-accounts"],
       [class*="DivSuggestedAccountsContainer"],
@@ -344,8 +376,12 @@ export function generateStyles(settings: TikTokUnhookSettings): string {
   }
 
   // 14. OBSERWUJACY (licznik + zakladka na profilu)
+  //     Podpis "Obserwujacy" ma osobny znacznik obok liczby. Bez niego po
+  //     ukryciu licznika na profilu zostawalo samo slowo.
   if (settings.hideFollowers) {
     rules.push(`
+      [data-e2e="followers"],
+      div:has(> [data-e2e="followers-count"]),
       [data-e2e="followers-count"],
       a[href$="/followers"] {
         display: none !important;
@@ -367,12 +403,18 @@ export function generateStyles(settings: TikTokUnhookSettings): string {
     rules.push(`
       @media (hover: hover) {
         [data-e2e="video-desc"],
+        [data-e2e="browse-video-desc"],
         [data-e2e="video-music"] {
           opacity: 0 !important;
           transition: opacity 0.15s ease !important;
         }
         [data-e2e="feed-video"]:hover [data-e2e="video-desc"],
-        [data-e2e="feed-video"]:hover [data-e2e="video-music"] {
+        [data-e2e="feed-video"]:hover [data-e2e="video-music"],
+        [data-e2e="recommend-list-item-container"]:hover [data-e2e="video-desc"],
+        [data-e2e="recommend-list-item-container"]:hover [data-e2e="video-music"],
+        [data-e2e="anchoring-player-column"]:hover [data-e2e="video-desc"],
+        [data-e2e="anchoring-player-column"]:hover [data-e2e="video-music"],
+        [data-e2e="browse-video-desc"]:hover {
           opacity: 0.85 !important;
         }
       }
@@ -382,6 +424,7 @@ export function generateStyles(settings: TikTokUnhookSettings): string {
   // 16. STOPKA MENU
   if (settings.hideSidebarFooter) {
     rules.push(`
+      div:has(> [data-e2e="copyright"]),
       [data-e2e="footer-container"],
       [class*="DivFooterContainer"],
       [class*="SubMainNavFooterContainer"],

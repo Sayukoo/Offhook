@@ -116,6 +116,30 @@ export interface TranslationStrings {
   editWindowLockNow: string;
   editWindowToast: string;
   setupWindowHint: string;
+  lockDelayLabel: string;
+  lockDelayValue: (hours: number) => string;
+  commitLabel: string;
+  commitValue: (days: number) => string;
+  commitBtn: (days: number) => string;
+  commitConfirmBtn: string;
+  commitHint: string;
+  commitToast: (until: string) => string;
+  statusCommitted: (until: string) => string;
+  statusWaiting: (left: string) => string;
+  statusReady: (left: string) => string;
+  statusReadyAction: string;
+  duration: (hours: number, minutes: number) => string;
+  offUntilBanner: (until: string) => string;
+
+  // Widok oczekiwania na otwarcie zamka
+  waitTitle: string;
+  waitText: (when: string) => string;
+  waitClaim: string;
+  waitCancel: string;
+  waitBack: string;
+  waitCancelledToast: string;
+  committedTitle: string;
+  committedText: (until: string) => string;
 
   // Blokada wyszukiwarki
   searchUnlockTitle: string;
@@ -171,6 +195,7 @@ export interface TranslationStrings {
   disarmTitleLoosen: string;
   disarmReasonOff: string;
   disarmReasonLoosen: (minutes: number) => string;
+  disarmReasonRequest: (delay: string) => string;
   disarmRound: (round: number) => string;
   disarmSubtitle: (rewind: number) => string;
   disarmBack: string;
@@ -187,6 +212,7 @@ export interface TranslationStrings {
   disarmTypeAlong: string;
   disarmUnlocking: string;
   disarmHint: (minutes: number) => string;
+  disarmRequestedToast: (delay: string) => string;
   disarmPowerHint: string;
   disarmPhrases: readonly [string, string, string, ...string[]];
 }
@@ -289,7 +315,7 @@ export const translations: Record<Language, TranslationStrings> = {
 
     strictLockTitle: 'Lock my settings',
     strictLockDesc:
-      'Switching any protection off, or loosening a limit, first requires typing a sentence by hand. Then settings stay open for 3 minutes.',
+      'Switching any protection off, or loosening a limit, takes three typed sentences, a long wait and one more sentence. Then settings open for 3 minutes.',
     entryGateTitle: 'Pause before entering',
     entryGateDesc: 'A short countdown before the site opens, once per tab. Time to decide if you really want in.',
     entryGateSecondsLabel: 'Seconds to wait',
@@ -306,6 +332,31 @@ export const translations: Record<Language, TranslationStrings> = {
     editWindowLockNow: 'Lock now',
     editWindowToast: 'Settings open for 3 minutes',
     setupWindowHint: 'Fresh install: settings stay open for the first 10 minutes.',
+    lockDelayLabel: 'Wait before opening',
+    lockDelayValue: (hours) => (hours % 24 === 0 && hours > 24 ? `${hours / 24} days` : `${hours} h`),
+    commitLabel: 'No way out for',
+    commitValue: (days) => (days === 1 ? '1 day' : `${days} days`),
+    commitBtn: (days) => `Lock with no way out: ${days === 1 ? '1 day' : `${days} days`}`,
+    commitConfirmBtn: 'Sure? This cannot be undone. Click again.',
+    commitHint: 'Until then you cannot even ask to open settings. You can only make it longer.',
+    commitToast: (until) => `Locked until ${until}`,
+    statusCommitted: (until) => `No way out until ${until}`,
+    statusWaiting: (left) => `Opens in ${left}`,
+    statusReady: (left) => `Ready for ${left}`,
+    statusReadyAction: 'Open',
+    duration: (hours, minutes) => (hours > 0 ? `${hours} h ${minutes} min` : `${minutes} min`),
+    offUntilBanner: (until) => `Protection is off and comes back by itself at ${until}. You can turn it on earlier with the power button.`,
+
+    waitTitle: 'Your request is waiting',
+    waitText: (when) =>
+      `Settings can be opened from ${when}, for one hour. If you miss it, you start over. Until then nothing changes.`,
+    waitClaim: 'When the time comes, click the same switch again and type one more sentence.',
+    waitCancel: 'Cancel the request, stay protected',
+    waitBack: 'Back',
+    waitCancelledToast: 'Request cancelled. Protection stays on.',
+    committedTitle: 'Locked, no way out',
+    committedText: (until) =>
+      `You locked these settings until ${until}. Before that you can only make protection stronger.`,
 
     searchUnlockTitle: 'Search lock',
     searchUnlockDesc: 'Requires typing a 30-character code before search opens for 5 minutes',
@@ -357,10 +408,12 @@ export const translations: Record<Language, TranslationStrings> = {
 
     disarmTitleOff: 'Before you turn this off',
     disarmTitleLoosen: 'Before you loosen this',
-    disarmReasonOff: 'You are about to switch all protection off.',
+    disarmReasonOff: 'You are about to switch all protection off. It comes back by itself after 30 minutes.',
     disarmReasonLoosen: (minutes) =>
       `You are about to loosen a protection. Afterwards settings stay open for ${minutes} minutes.`,
-    disarmRound: (round) => `Round ${round} today, so the text is longer.`,
+    disarmReasonRequest: (delay) =>
+      `Typing this only files a request. Settings can be opened after ${delay}, not now.`,
+    disarmRound: (round) => `Request ${round} today, so the text is longer.`,
     disarmSubtitle: (rewind) =>
       `The first letter is ready now. Each next one waits a second. Type the text by hand. A mistake rewinds ${rewind} letters.`,
     disarmBack: 'Keep it on',
@@ -377,12 +430,16 @@ export const translations: Record<Language, TranslationStrings> = {
     disarmTypeAlong: 'Keep typing.',
     disarmUnlocking: 'Next letter in a moment.',
     disarmHint: (minutes) => `About ${minutes} min. Closing the window cancels the attempt.`,
-    disarmPowerHint: 'Asks you to type a sentence first',
+    disarmRequestedToast: (delay) => `Request filed. Come back in ${delay}.`,
+    disarmPowerHint: 'Takes typing, a long wait and more typing',
     disarmPhrases: [
       'I want the endless feed back, just for today, nothing else.',
       'I am turning this off so I can scroll instead of stopping.',
       'One more video is only an excuse, and it is not my plan.',
       'I am giving my attention back to the feed, and I know it.',
+      'Nobody is making me do this, I am choosing the feed myself.',
+      'In an hour I will not remember a single one of these videos.',
+      'I set this lock for a reason, and that reason is still true.',
     ],
   },
   pl: {
@@ -496,7 +553,7 @@ export const translations: Record<Language, TranslationStrings> = {
 
     strictLockTitle: 'Zamek na ustawienia',
     strictLockDesc:
-      'Wyłączenie dowolnej blokady albo poluzowanie limitu wymaga najpierw ręcznego przepisania zdania. Potem ustawienia są otwarte przez 3 minuty.',
+      'Wyłączenie dowolnej blokady albo poluzowanie limitu to trzy przepisane zdania, długie czekanie i jeszcze jedno zdanie. Potem ustawienia otwierają się na 3 minuty.',
     entryGateTitle: 'Pauza na wejściu',
     entryGateDesc: 'Krótkie odliczanie, zanim strona się otworzy, raz na kartę. Czas, żeby zdecydować, czy naprawdę chcesz wejść.',
     entryGateSecondsLabel: 'Sekundy czekania',
@@ -513,6 +570,31 @@ export const translations: Record<Language, TranslationStrings> = {
     editWindowLockNow: 'Zamknij teraz',
     editWindowToast: 'Ustawienia otwarte na 3 minuty',
     setupWindowHint: 'Świeża instalacja: przez pierwsze 10 minut ustawienia są otwarte.',
+    lockDelayLabel: 'Czekanie na otwarcie',
+    lockDelayValue: (hours) => (hours % 24 === 0 && hours > 24 ? `${hours / 24} dni` : `${hours} h`),
+    commitLabel: 'Bez wyjścia przez',
+    commitValue: (days) => (days === 1 ? '1 dzień' : `${days} dni`),
+    commitBtn: (days) => `Zamknij bez wyjścia na ${days === 1 ? '1 dzień' : `${days} dni`}`,
+    commitConfirmBtn: 'Na pewno? Nie da się cofnąć. Kliknij ponownie.',
+    commitHint: 'Do tego czasu nie da się nawet poprosić o otwarcie ustawień. Można tylko wydłużyć.',
+    commitToast: (until) => `Zamknięte do ${until}`,
+    statusCommitted: (until) => `Bez wyjścia do ${until}`,
+    statusWaiting: (left) => `Otwarcie za ${left}`,
+    statusReady: (left) => `Do odebrania: ${left}`,
+    statusReadyAction: 'Otwórz',
+    duration: (hours, minutes) => (hours > 0 ? `${hours} h ${minutes} min` : `${minutes} min`),
+    offUntilBanner: (until) => `Ochrona jest wyłączona i wróci sama o ${until}. Możesz włączyć ją wcześniej ikoną zasilania.`,
+
+    waitTitle: 'Prośba czeka',
+    waitText: (when) =>
+      `Ustawienia będzie można otworzyć od ${when}, przez godzinę. Jeśli to przegapisz, zaczynasz od nowa. Do tego czasu nic się nie zmienia.`,
+    waitClaim: 'Gdy przyjdzie czas, kliknij ten sam przełącznik jeszcze raz i przepisz ostatnie zdanie.',
+    waitCancel: 'Anuluj prośbę, zostaw ochronę',
+    waitBack: 'Wróć',
+    waitCancelledToast: 'Prośba anulowana. Ochrona zostaje.',
+    committedTitle: 'Zamknięte bez wyjścia',
+    committedText: (until) =>
+      `Te ustawienia są zamknięte do ${until}. Wcześniej możesz tylko wzmocnić ochronę.`,
 
     searchUnlockTitle: 'Blokada szukajki',
     searchUnlockDesc: 'Wymaga przepisania kodu z 30 znaków, zanim wyszukiwarka otworzy się na 5 minut',
@@ -563,10 +645,12 @@ export const translations: Record<Language, TranslationStrings> = {
 
     disarmTitleOff: 'Zanim wyłączysz',
     disarmTitleLoosen: 'Zanim poluzujesz',
-    disarmReasonOff: 'Za chwilę wyłączysz całą ochronę.',
+    disarmReasonOff: 'Za chwilę wyłączysz całą ochronę. Po 30 minutach wróci sama.',
     disarmReasonLoosen: (minutes) =>
       `Za chwilę poluzujesz blokadę. Potem ustawienia będą otwarte przez ${minutes} minuty.`,
-    disarmRound: (round) => `To ${round}. raz dzisiaj, więc tekst jest dłuższy.`,
+    disarmReasonRequest: (delay) =>
+      `Przepisanie tekstu tylko składa prośbę. Ustawienia otworzysz dopiero za ${delay}, nie teraz.`,
+    disarmRound: (round) => `To ${round}. prośba dzisiaj, więc tekst jest dłuższy.`,
     disarmSubtitle: (rewind) =>
       `Pierwsza litera jest od razu, każda następna co sekundę. Przepisz tekst ręcznie. Pomyłka cofa ${rewind} liter.`,
     disarmBack: 'Zostaw włączone',
@@ -583,12 +667,16 @@ export const translations: Record<Language, TranslationStrings> = {
     disarmTypeAlong: 'Możesz pisać dalej.',
     disarmUnlocking: 'Następna litera za moment.',
     disarmHint: (minutes) => `Około ${minutes} min. Zamknięcie okna kasuje próbę.`,
-    disarmPowerHint: 'Najpierw poprosi o przepisanie zdania',
+    disarmRequestedToast: (delay) => `Prośba złożona. Wróć za ${delay}.`,
+    disarmPowerHint: 'Wymaga przepisywania, długiego czekania i znów przepisywania',
     disarmPhrases: [
       'Chcę z powrotem nieskończony feed, chociaż tylko na dziś.',
       'Wyłączam tę blokadę, bo wolę teraz po prostu scrollować.',
       'Jeszcze jeden film jest tylko wymówką, a nie moim planem.',
       'Oddaję uwagę algorytmowi i dobrze wiem, że właśnie to robię.',
+      'Nikt mnie do tego nie zmusza, to mój własny wybór.',
+      'Za godzinę nie będę pamiętać ani jednego z tych filmów.',
+      'Ten zamek jest tu z ważnego powodu i ten powód dalej istnieje.',
     ],
   },
 };

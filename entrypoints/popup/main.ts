@@ -8,15 +8,34 @@ import {
   getDailyStats,
   onDailyStatsChange,
   todayKey,
+  enforceTime,
+  rememberProtectedSettings,
+  trustedNow,
+  EMPTY_GUARD,
   type GuardState,
   type TikTokUnhookSettings,
   DEFAULT_SETTINGS,
 } from '@/utils/storage';
 import { getT, Language } from '@/utils/i18n';
 import { pickDisarmText } from '@/utils/disarm';
-import { EDIT_WINDOW_MS, formatClock, isWeakening, ritualRounds } from '@/utils/guard';
+import {
+  COMMIT_DAYS,
+  CONFIRM_ROUNDS,
+  EDIT_WINDOW_MS,
+  LOCK_DELAY_HOURS,
+  OFF_MS,
+  commitUntilAfter,
+  formatClock,
+  isWeakening,
+  lockPhase,
+  minutesOfDay,
+  requestReadyAt,
+  ritualRounds,
+  shouldResume,
+} from '@/utils/guard';
 import { BRAND } from '@/utils/brand';
 import { closeDisarm, isDisarmOpen, mountDisarm, openDisarm, type DisarmMeta } from './disarm-view';
+import { mountWait, type WaitView } from './wait-view';
 
 // --- SVG ICON HELPERS (Zero innerHTML, 100% safe DOM creation) ---
 type SvgShape = {
@@ -443,44 +462,95 @@ function showToast(msg: string) {
 }
 
 // --- ZAMEK ---
-let guard: GuardState = { editUntil: 0, ritualCount: 0, passUntil: 0, passCount: 0 };
+let guard: GuardState = EMPTY_GUARD;
 let usageSeconds = 0;
 let pendingPatch: Partial<TikTokUnhookSettings> | null = null;
-let pendingKind: DisarmMeta['kind'] | null = null;
-let editTickId: number | null = null;
+let pendingMeta: DisarmMeta | null = null;
+let waitView: WaitView | null = null;
+let tickId: number | null = null;
+let commitDays: number = 7;
+let commitArmed = false;
+
+const phaseNow = () => lockPhase(guard, Date.now());
 
 function isEditWindowOpen(): boolean {
-  return guard.editUntil > Date.now();
+  return phaseNow().kind === 'open';
+}
+
+function patchGuard(patch: Partial<GuardState>) {
+  guard = { ...guard, ...patch };
+  void updateGuardState(patch);
+}
+
+function formatMoment(timestamp: number): string {
+  return new Date(timestamp).toLocaleString(currentSettings.language === 'pl' ? 'pl-PL' : 'en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function formatLeft(until: number): string {
+  const minutes = Math.max(1, Math.ceil((until - Date.now()) / 60000));
+  return getT(currentSettings.language).duration(Math.floor(minutes / 60), minutes % 60);
 }
 
 /**
- * Czy zmiana wymaga rytuału. Wyłączenie całości wymaga go zawsze; pojedyncze
- * poluzowania tylko przy włączonym zamku. Po ukończonym rytuale okno edycji
- * zwalnia z obu na kilka minut, żeby nie przepisywać zdania dla każdego suwaka.
+ * Czy zmiana osłabia blokadę. Całkowite wyłączenie i skrócenie czekania zawsze;
+ * pojedyncze poluzowania tylko przy włączonym zamku. Działa też wtedy, gdy
+ * ochrona jest chwilowo wyłączona, żeby w tym czasie nie dało się jej rozbroić.
  */
-function ritualFor(next: TikTokUnhookSettings): DisarmMeta['kind'] | null {
-  if (!currentSettings.masterEnabled || isEditWindowOpen()) return null;
-  if (!next.masterEnabled) return 'off';
+function weakeningKind(next: TikTokUnhookSettings): DisarmMeta['kind'] | null {
+  if (currentSettings.masterEnabled && !next.masterEnabled) return 'off';
+  if (next.lockDelayHours < currentSettings.lockDelayHours) return 'loosen';
   if (currentSettings.strictLock && isWeakening(currentSettings, next)) return 'loosen';
   return null;
 }
 
 function commitSettings(next: TikTokUnhookSettings) {
+  if (currentSettings.masterEnabled !== next.masterEnabled) {
+    patchGuard({ resumeAt: next.masterEnabled ? 0 : Date.now() + OFF_MS });
+  }
   currentSettings = next;
   void saveSettings(currentSettings);
   render();
 }
 
+/** Prowadzi próbę osłabienia blokady przez kolejne stany zamka. */
+function challenge(kind: DisarmMeta['kind'], patch: Partial<TikTokUnhookSettings>) {
+  const phase = phaseNow();
+  if (phase.kind === 'committed') {
+    waitView = { kind: 'committed', until: formatMoment(phase.until) };
+    render();
+    return;
+  }
+  if (phase.kind === 'waiting') {
+    waitView = { kind: 'waiting', when: formatMoment(phase.readyAt) };
+    render();
+    return;
+  }
+
+  const t = getT(currentSettings.language);
+  const confirming = phase.kind === 'ready';
+  pendingPatch = patch;
+  pendingMeta = {
+    kind,
+    stage: confirming ? 'confirm' : 'request',
+    rounds: confirming ? CONFIRM_ROUNDS : ritualRounds(guard.ritualCount),
+    attempt: guard.ritualCount + 1,
+    delay: t.lockDelayValue(currentSettings.lockDelayHours),
+  };
+  openDisarm(pickDisarmText(t.disarmPhrases, pendingMeta.rounds), pendingMeta);
+  render();
+}
+
 function updateSettings(patch: Partial<TikTokUnhookSettings>, toast?: string) {
   const next = { ...currentSettings, ...patch };
-  const kind = ritualFor(next);
-  if (kind) {
-    pendingPatch = patch;
-    pendingKind = kind;
-    const rounds = ritualRounds(guard.ritualCount);
-    const t = getT(currentSettings.language || 'en');
-    openDisarm(pickDisarmText(t.disarmPhrases, rounds), { kind, rounds });
-    render();
+  const kind = weakeningKind(next);
+  if (kind && !isEditWindowOpen()) {
+    challenge(kind, patch);
     return;
   }
   commitSettings(next);
@@ -489,30 +559,56 @@ function updateSettings(patch: Partial<TikTokUnhookSettings>, toast?: string) {
 
 function cancelRitual() {
   pendingPatch = null;
-  pendingKind = null;
+  pendingMeta = null;
   closeDisarm();
   render();
 }
 
-function completeRitual() {
+async function completeRitual() {
   const patch = pendingPatch;
-  const kind = pendingKind;
+  const meta = pendingMeta;
   pendingPatch = null;
-  pendingKind = null;
+  pendingMeta = null;
   closeDisarm();
+  if (!meta) {
+    render();
+    return;
+  }
+  const t = getT(currentSettings.language);
 
-  guard = { ...guard, ritualCount: guard.ritualCount + 1, editUntil: Date.now() + EDIT_WINDOW_MS };
-  void updateGuardState({ ritualCount: guard.ritualCount, editUntil: guard.editUntil });
+  if (meta.stage === 'request') {
+    // Prośba nie zapamiętuje przełącznika: decyzja ma zapaść jeszcze raz,
+    // po odczekaniu, a nie wykonać się sama.
+    const readyAt = requestReadyAt(await trustedNow(), currentSettings.lockDelayHours);
+    patchGuard({ ritualCount: guard.ritualCount + 1, readyAt });
+    waitView = { kind: 'waiting', when: formatMoment(readyAt) };
+    render();
+    showToast(t.disarmRequestedToast(meta.delay));
+    return;
+  }
 
-  const t = getT(currentSettings.language || 'en');
+  await rememberProtectedSettings(currentSettings);
+  patchGuard({ readyAt: 0, editUntil: Date.now() + EDIT_WINDOW_MS });
   commitSettings({ ...currentSettings, ...(patch ?? {}) });
-  showToast(kind === 'off' ? t.extensionDisabled : t.editWindowToast);
+  showToast(meta.kind === 'off' ? t.extensionDisabled : t.editWindowToast);
 }
 
 function lockNow() {
-  guard = { ...guard, editUntil: 0 };
-  void updateGuardState({ editUntil: 0 });
+  patchGuard({ editUntil: 0 });
   render();
+}
+
+async function commitLock() {
+  if (!commitArmed) {
+    commitArmed = true;
+    render();
+    return;
+  }
+  commitArmed = false;
+  const until = commitUntilAfter(guard.commitUntil, await trustedNow(), commitDays);
+  patchGuard({ commitUntil: until, editUntil: 0, readyAt: 0 });
+  render();
+  showToast(getT(currentSettings.language).commitToast(formatMoment(until)));
 }
 
 // --- FLOATING TOOLTIP HELPER ---
@@ -788,10 +884,15 @@ function createStepperRow(
   min: number,
   step: number | ((v: number) => number),
   apply: (next: number) => void,
-  options: { max?: number; format?: (v: number) => string; wrap?: number } = {}
+  options: { max?: number; format?: (v: number) => string; wrap?: number; values?: readonly number[] } = {}
 ): HTMLElement {
   // `wrap` to zegar: 23:30 + 30 min daje 00:00 zamiast zatrzymać się na końcu.
   const move = (delta: number): number => {
+    // `values` to lista dozwolonych wartości: przycisk przechodzi do sąsiedniej.
+    if (options.values) {
+      const wanted = delta > 0 ? options.values.find((v) => v > value) : options.values.findLast((v) => v < value);
+      return wanted ?? value;
+    }
     if (options.wrap) return (((value + delta) % options.wrap) + options.wrap) % options.wrap;
     return Math.min(options.max ?? Number.MAX_SAFE_INTEGER, Math.max(min, value + delta));
   };
@@ -869,9 +970,9 @@ function render() {
   const previousMain = root.querySelector('main');
   if (previousMain) savedScrollTop = previousMain.scrollTop;
 
-  if (editTickId !== null) {
-    window.clearInterval(editTickId);
-    editTickId = null;
+  if (tickId !== null) {
+    window.clearInterval(tickId);
+    tickId = null;
   }
 
   if (isDisarmOpen()) {
@@ -880,8 +981,26 @@ function render() {
       isDark: currentSettings.theme === 'dark',
       t: getT(lang),
       onCancel: cancelRitual,
-      onConfirm: completeRitual,
+      onConfirm: () => void completeRitual(),
       requestRender: () => render(),
+    });
+    return;
+  }
+
+  if (waitView) {
+    mountWait(root, waitView, {
+      isDark: currentSettings.theme === 'dark',
+      t: getT(currentSettings.language),
+      onBack: () => {
+        waitView = null;
+        render();
+      },
+      onCancelRequest: () => {
+        waitView = null;
+        patchGuard({ readyAt: 0 });
+        render();
+        showToast(getT(currentSettings.language).waitCancelledToast);
+      },
     });
     return;
   }
@@ -1083,34 +1202,44 @@ function render() {
   usageEl.appendChild(usageText);
   usageRow.appendChild(usageEl);
 
-  if (isEditWindowOpen()) {
+  const phase = phaseNow();
+  let paintChip = () => {};
+  if (phase.kind !== 'locked') {
     const chip = document.createElement('span');
     chip.className = `flex items-center gap-1.5 text-[10.5px] font-semibold ${ACCENT_TEXT}`;
 
     const chipText = document.createElement('span');
     chipText.className = 'tabular-nums';
-    const paintChip = () => {
-      const left = Math.max(0, Math.ceil((guard.editUntil - Date.now()) / 1000));
-      chipText.textContent = t.editWindowOpen(Math.floor(left / 60), left % 60);
+    paintChip = () => {
+      if (phase.kind === 'open') {
+        const left = Math.max(0, Math.ceil((phase.until - Date.now()) / 1000));
+        chipText.textContent = t.editWindowOpen(Math.floor(left / 60), left % 60);
+      } else if (phase.kind === 'waiting') chipText.textContent = t.statusWaiting(formatLeft(phase.readyAt));
+      else if (phase.kind === 'ready') chipText.textContent = t.statusReady(formatLeft(phase.until));
+      else if (phase.kind === 'committed') chipText.textContent = t.statusCommitted(formatMoment(phase.until));
     };
     paintChip();
-    if (guard.editUntil - Date.now() > EDIT_WINDOW_MS) attachTooltip(chipText, t.setupWindowHint);
-
-    const lockBtn = document.createElement('button');
-    lockBtn.type = 'button';
-    lockBtn.className = `underline underline-offset-2 cursor-pointer rounded ${FOCUS_RING}`;
-    lockBtn.textContent = t.editWindowLockNow;
-    lockBtn.onclick = lockNow;
-
+    if (phase.kind === 'open' && phase.until - Date.now() > EDIT_WINDOW_MS) {
+      attachTooltip(chipText, t.setupWindowHint);
+    }
     chip.appendChild(chipText);
-    chip.appendChild(lockBtn);
-    usageRow.appendChild(chip);
 
-    editTickId = window.setInterval(() => {
-      if (isEditWindowOpen()) paintChip();
-      else render();
-    }, 1000);
+    if (phase.kind === 'open' || phase.kind === 'ready') {
+      const chipBtn = document.createElement('button');
+      chipBtn.type = 'button';
+      chipBtn.className = `underline underline-offset-2 cursor-pointer rounded ${FOCUS_RING}`;
+      chipBtn.textContent = phase.kind === 'open' ? t.editWindowLockNow : t.statusReadyAction;
+      chipBtn.onclick = phase.kind === 'open' ? lockNow : () => challenge('loosen', {});
+      chip.appendChild(chipBtn);
+    }
+    usageRow.appendChild(chip);
   }
+
+  tickId = window.setInterval(() => {
+    if (shouldResume(currentSettings, guard, Date.now())) commitSettings({ ...currentSettings, masterEnabled: true });
+    else if (phaseNow().kind !== phase.kind) render();
+    else paintChip();
+  }, 1000);
 
   statusBar.appendChild(statusTop);
   statusBar.appendChild(progressTrack);
@@ -1128,7 +1257,10 @@ function render() {
     shieldIcon.classList.add('flex-shrink-0', 'mt-px');
     warning.appendChild(shieldIcon);
     const warnText = document.createElement('span');
-    warnText.textContent = t.blockingDisabledBanner;
+    warnText.textContent =
+      guard.resumeAt > Date.now()
+        ? t.offUntilBanner(formatClock(minutesOfDay(new Date(guard.resumeAt))))
+        : t.blockingDisabledBanner;
     warning.appendChild(warnText);
     main.appendChild(warning);
   }
@@ -1175,6 +1307,45 @@ function render() {
     return box;
   };
 
+  // Czekanie dotyczy też głównego wyłącznika, więc zostaje widoczne nawet
+  // przy wyłączonym zamku na pojedyncze ustawienia.
+  const createLockBox = (strings: ReturnType<typeof getT>): HTMLElement => {
+    const box = withStepper(
+      createStepperRow(
+        strings.lockDelayLabel,
+        currentSettings.lockDelayHours,
+        LOCK_DELAY_HOURS[0],
+        1,
+        (v) => updateSettings({ lockDelayHours: v }),
+        { values: LOCK_DELAY_HOURS, format: strings.lockDelayValue }
+      ),
+      createStepperRow(
+        strings.commitLabel,
+        commitDays,
+        COMMIT_DAYS[0],
+        1,
+        (v) => {
+          commitDays = v;
+          commitArmed = false;
+          render();
+        },
+        { values: COMMIT_DAYS, format: strings.commitValue }
+      )
+    );
+    const commitBtn = document.createElement('button');
+    commitBtn.type = 'button';
+    commitBtn.className = `w-full my-1 px-2 py-1.5 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${FOCUS_RING} ${
+      commitArmed
+        ? 'bg-amber-500 text-black'
+        : 'bg-white dark:bg-white/[0.08] border border-gray-200 dark:border-white/[0.06] text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/[0.14]'
+    }`;
+    commitBtn.textContent = commitArmed ? strings.commitConfirmBtn : strings.commitBtn(commitDays);
+    commitBtn.onclick = () => void commitLock();
+    attachTooltip(commitBtn, strings.commitLabel, strings.commitHint);
+    box.appendChild(commitBtn);
+    return box;
+  };
+
   const limitItems: HTMLElement[] = [
     createToggleRow(
       icons.lockKeyhole(),
@@ -1184,6 +1355,7 @@ function render() {
       () => updateSettings({ strictLock: !currentSettings.strictLock }),
       !isMasterOn
     ),
+    ...(isMasterOn ? [createLockBox(t)] : []),
     createToggleRow(
       icons.hourglass(),
       t.entryGateTitle,
@@ -1558,23 +1730,26 @@ function render() {
 }
 
 // Initial start
-Promise.all([getSettings(), getGuardState(), getDailyStats()]).then(([data, guardState, stats]) => {
-  if (data) currentSettings = data;
-  guard = guardState;
-  usageSeconds = stats && stats.date === todayKey() ? stats.seconds : 0;
-  render();
-});
+// Najpierw enforceTime: popup nie może pokazać stanu, który właśnie wygasł.
+enforceTime()
+  .then(() => Promise.all([getSettings(), getGuardState(), getDailyStats()]))
+  .then(([data, guardState, stats]) => {
+    if (data) currentSettings = data;
+    guard = guardState;
+    usageSeconds = stats && stats.date === todayKey() ? stats.seconds : 0;
+    render();
+  });
 
 // Rytuału nie przerysowujemy z zewnątrz: render() zbudowałby go od nowa
 // i skasował to, co użytkownik zdążył przepisać.
 onGuardChange((state) => {
   guard = state;
-  if (!isDisarmOpen()) render();
+  if (!isDisarmOpen() && !waitView) render();
 });
 
 onDailyStatsChange((stats) => {
   const next = stats && stats.date === todayKey() ? stats.seconds : 0;
   const minuteChanged = Math.floor(next / 60) !== Math.floor(usageSeconds / 60);
   usageSeconds = next;
-  if (minuteChanged && !isDisarmOpen()) render();
+  if (minuteChanged && !isDisarmOpen() && !waitView) render();
 });

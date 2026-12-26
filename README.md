@@ -14,8 +14,9 @@ Free and open source. No account, no analytics, no server. English and Polish.
 
 | Feature | What happens |
 | --- | --- |
-| **Lock my settings** | Switching a protection off, or loosening a limit, first requires typing a sentence by hand: one letter per second, a typo rewinds eight letters, then a three-second hold. Settings then stay open for 3 minutes. Each attempt the same day adds another sentence (up to three). |
-| **Turning Offhook off** | Always goes through the same typing ritual, even when "Lock my settings" is off. |
+| **Lock my settings** | Switching a protection off, or loosening a limit, takes a request, a wait and a confirmation (see below). Making protection stronger never does. |
+| **Turning Offhook off** | Always goes through the same lock, even when "Lock my settings" is off, and never lasts: protection comes back by itself after 30 minutes. |
+| **No way out** | Closes the settings for 1 to 90 days. Until then you cannot even file a request, only make the lock longer. |
 | **Pause before entering** | A countdown before the site opens, once per tab. |
 | **Daily limit** | After the set number of minutes the site is covered until midnight. Time is counted across all tabs. |
 | **Quiet hours** | The site is covered between two hours every day (the window may cross midnight). |
@@ -24,6 +25,15 @@ Free and open source. No account, no analytics, no server. English and Polish.
 | **Grayscale** | Shows the whole site in black and white. |
 
 A fresh install leaves settings open for 10 minutes so you can set things up.
+
+#### How the lock opens
+
+1. **Request.** Type three sentences by hand: one letter per second, a typo rewinds eight letters, pasting does not work, then hold a button for three seconds. This only files a request. Every further request the same day is one sentence longer, up to six.
+2. **Wait.** 24 hours by default, adjustable from 1 hour to 7 days. A longer wait applies at once; a shorter one has to go through the lock itself. Protection stays on and you can cancel the request.
+3. **Confirm.** Once the wait is over you have one hour to come back, click the same switch and type one more sentence. Miss the hour and you start over.
+4. **Three minutes.** Settings stay open for 3 minutes, then lock again.
+
+Moving the computer clock forward to skip the wait does not pay off: when the clock goes back, Offhook restores the settings from before the lock was opened.
 
 ### Feed clean-up
 
@@ -40,6 +50,23 @@ A fresh install leaves settings open for 10 minutes so you can set things up.
 ### What it cannot do
 
 Offhook is a browser extension, so the browser itself can still remove or disable it from the extensions page. The lock makes switching off slow and deliberate; it is not parental control.
+
+### Hard lock (optional, Windows)
+
+`TWARDA_BLOKADA.bat` (a menu in Polish around `scripts/hard-lock.ps1`) makes the extensions page harder to reach as well. It is separate from the extension, never runs by itself, and needs administrator rights because it writes browser policies to the registry.
+
+| Browser | What it adds |
+| --- | --- |
+| Firefox | The installed add-on cannot be disabled or removed. No private windows, safe mode or `about:profiles`. |
+| Chrome | `chrome://extensions` is blocked. No incognito, guest mode or new profiles. With `-ChromeStoreId` the store version is force-installed and cannot be switched off. |
+| Edge | `edge://extensions` is blocked. No InPrivate, guest mode or new profiles. |
+
+* Start with the preview (`-Action Preview`): it lists every entry and changes nothing.
+* Policies that already exist are left alone. The script adds only what is missing, remembers what it added, and removes only that.
+* Taking it off works like the lock: file a request, wait 24 hours, then remove it within the next 24.
+* Load the newest build first. With the extensions page blocked you cannot reload Offhook or manage any other extension.
+
+Its limits: an extension loaded from a folder in Chrome or Edge can still be removed from its toolbar menu; browser makers warn that blocking internal pages can be unreliable; an administrator can delete the registry entries by hand; and another browser is always another browser.
 
 ## Compatibility
 
@@ -68,7 +95,7 @@ Built with [WXT](https://wxt.dev), TypeScript and Tailwind CSS. Requires Node 22
 | `npm run promo` | Regenerates store screenshots and tiles in `promo/en` and `promo/pl` |
 | `npm run promo:video` | Regenerates the 1920x1080 promo video |
 
-On Windows the `URUCHOM_*.bat` files wrap the dev and zip commands.
+On Windows the `URUCHOM_*.bat` files wrap the dev and zip commands. `npm run e2e` takes an optional suite name, for example `node scripts/e2e.js popup`.
 
 `npm run e2e`, `npm run promo` and `npm run promo:video` need Microsoft Edge installed. They load the content script and popup into a local mock page with a stubbed extension API, so they check Offhook's own behavior, not the live site.
 

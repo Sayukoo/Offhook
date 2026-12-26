@@ -5,13 +5,18 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import {
+  CLAIM_WINDOW_MS,
+  OFF_MS,
+  commitUntilAfter,
   evaluateBlock,
   formatClock,
   isInQuietHours,
   isWeakening,
+  lockPhase,
   minutesUntilQuietEnd,
   passCodeLength,
   quietWindowContains,
+  requestReadyAt,
   ritualRounds,
 } from '../utils/guard.ts';
 import {
@@ -24,7 +29,18 @@ import {
   pickDisarmText,
 } from '../utils/disarm.ts';
 import { matchedPrefixLength } from '../utils/page-ui.ts';
-import { DEFAULT_SETTINGS, sanitizeSettings } from '../utils/storage.ts';
+import {
+  DEFAULT_SETTINGS,
+  EMPTY_GUARD,
+  enforceTime,
+  getGuardState,
+  getSettings,
+  rememberProtectedSettings,
+  sanitizeSettings,
+  saveSettings,
+  trustedNow,
+  updateGuardState,
+} from '../utils/storage.ts';
 import { translations } from '../utils/i18n.ts';
 import { BRAND } from '../utils/brand.ts';
 
@@ -102,6 +118,12 @@ test('osłabienie blokady: wyłączenie przełącznika i poluzowanie liczb', () 
   // Dopóki limit jest wyłączony, jego wartość niczego nie pilnuje.
   assert.equal(isWeakening(base, { ...base, dailyLimitMinutes: 600 }), false);
 
+  assert.equal(isWeakening(base, { ...base, lockDelayHours: 1 }), true);
+  assert.equal(isWeakening(base, { ...base, lockDelayHours: 72 }), false);
+  // Próg viral obniżony do zera wyłącza filtr tak samo jak przełącznik.
+  assert.equal(isWeakening(base, { ...base, viralMinLikes: 0 }), true);
+  assert.equal(isWeakening(base, { ...base, viralMinLikes: base.viralMinLikes + 500 }), false);
+
   const gate = { ...base, entryGateEnabled: true, entryGateSeconds: 20 };
   assert.equal(isWeakening(gate, { ...gate, entryGateSeconds: 10 }), true);
   assert.equal(isWeakening(gate, { ...gate, entryGateSeconds: 30 }), false);
@@ -114,8 +136,93 @@ test('osłabienie blokady: wyłączenie przełącznika i poluzowanie liczb', () 
 });
 
 test('eskalacja: kolejne rytuały i przepustki są dłuższe', () => {
-  assert.deepEqual([0, 1, 2, 3, 9].map(ritualRounds), [1, 2, 3, 3, 3]);
+  assert.deepEqual([0, 1, 2, 3, 9].map(ritualRounds), [3, 4, 5, 6, 6]);
   assert.deepEqual([0, 1, 2, 4, 5, 20].map(passCodeLength), [30, 45, 60, 90, 90, 90]);
+});
+
+test('zamek: prośba, czekanie, godzina na odebranie, potem od nowa', () => {
+  const now = Date.now();
+  const readyAt = requestReadyAt(now, 24);
+  const guard = { ...EMPTY_GUARD, readyAt };
+  assert.equal(readyAt - now, 24 * 3600_000);
+  assert.equal(lockPhase(EMPTY_GUARD, now).kind, 'locked');
+  assert.equal(lockPhase(guard, now).kind, 'waiting');
+  assert.equal(lockPhase(guard, readyAt - 1).kind, 'waiting');
+  assert.equal(lockPhase(guard, readyAt).kind, 'ready');
+  assert.equal(lockPhase(guard, readyAt + CLAIM_WINDOW_MS).kind, 'locked');
+  assert.equal(lockPhase({ ...guard, editUntil: now + 1000 }, now).kind, 'open');
+});
+
+test('zamek bez wyjścia: ważniejszy od prośby i tylko do wydłużania', () => {
+  const now = Date.now();
+  const until = commitUntilAfter(0, now, 7);
+  assert.equal(until, now + 7 * 24 * 3600_000);
+  assert.equal(commitUntilAfter(until, now, 1), until);
+  assert.ok(commitUntilAfter(until, now, 30) > until);
+  assert.equal(lockPhase({ ...EMPTY_GUARD, readyAt: now - 1, commitUntil: until }, now).kind, 'committed');
+});
+
+// Atrapa chrome.storage w pamięci, z opóźnieniem jak w przeglądarce.
+function fakeStorage() {
+  const data = { sync: {}, local: {} };
+  const area = (name) => ({
+    get: async (keys) => {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      return Object.fromEntries(keys.filter((key) => key in data[name]).map((key) => [key, structuredClone(data[name][key])]));
+    },
+    set: async (values) => {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      Object.assign(data[name], structuredClone(values));
+    },
+  });
+  globalThis.chrome = { storage: { sync: area('sync'), local: area('local') } };
+  return data;
+}
+
+test('stan zamka: równoległe zapisy nie gubią się nawzajem', async () => {
+  fakeStorage();
+  const until = Date.now() + 60_000;
+  await Promise.all([updateGuardState({ editUntil: until }), updateGuardState({ resumeAt: until })]);
+  const guard = await getGuardState();
+  assert.equal(guard.editUntil, until);
+  assert.equal(guard.resumeAt, until);
+});
+
+test('wyłączenie jest tymczasowe: ochrona wraca sama', async () => {
+  fakeStorage();
+  const now = Date.now();
+  await saveSettings({ ...base, masterEnabled: false });
+  await updateGuardState({ resumeAt: now + OFF_MS });
+  await enforceTime(now + OFF_MS - 1000);
+  assert.equal((await getSettings()).masterEnabled, false);
+  await enforceTime(now + OFF_MS);
+  assert.equal((await getSettings()).masterEnabled, true);
+  assert.equal((await getGuardState()).resumeAt, 0);
+});
+
+test('zegar: cofnięcie nie skraca czekania i odwraca otwarcie "w przyszłości"', async (t) => {
+  fakeStorage();
+  const real = Date.now();
+  const day = 24 * 3600_000;
+  await saveSettings(base);
+  await enforceTime(real);
+  // Prośba złożona przy cofniętym zegarze liczy się od najpóźniejszej znanej chwili.
+  assert.equal(await trustedNow(real - day), real);
+
+  // Zegar o dobę do przodu, zamek otwarty, ochrona poluzowana.
+  t.mock.timers.enable({ apis: ['Date'], now: real + day });
+  await rememberProtectedSettings(base);
+  await saveSettings({ ...base, hideComments: false, theme: 'light' });
+  await enforceTime();
+  assert.equal((await getSettings()).hideComments, false);
+
+  // Drobna korekta zegara niczego nie zmienia, prawdziwe cofnięcie przywraca ochronę.
+  await enforceTime(real + day - 60_000);
+  assert.equal((await getSettings()).hideComments, false);
+  await enforceTime(real);
+  const restored = await getSettings();
+  assert.equal(restored.hideComments, true);
+  assert.equal(restored.theme, 'light');
 });
 
 test('rytuał: litery odblokowują się po jednej na sekundę', () => {
@@ -139,7 +246,7 @@ test('rytuał: litery odblokowują się po jednej na sekundę', () => {
 test('rytuał: tekst składa się z różnych zdań i unika poprzedniego początku', () => {
   for (const lang of ['en', 'pl']) {
     const phrases = translations[lang].disarmPhrases;
-    assert.ok(phrases.length >= 3);
+    assert.ok(phrases.length >= ritualRounds(99), 'za mało zdań na najdłuższy rytuał');
     for (let run = 0; run < 50; run += 1) {
       const three = pickDisarmText(phrases, 3);
       const used = phrases.filter((phrase) => three.includes(phrase));

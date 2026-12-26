@@ -1,4 +1,12 @@
 import type { Language } from './i18n';
+import {
+  LOCK_DELAY_HOURS,
+  OFF_MS,
+  PASS_MS,
+  SETUP_WINDOW_MS,
+  clockWasTurnedBack,
+  shouldResume,
+} from './guard';
 
 export interface TikTokUnhookSettings {
   // Master Switch & Appearance
@@ -51,8 +59,10 @@ export interface TikTokUnhookSettings {
   // 11. Background playback
   keepPlayingInBackground: boolean;
 
-  // 12. Zamek: każde osłabienie blokady wymaga rytuału z popupu
+  // 12. Zamek: każde osłabienie blokady wymaga prośby, odczekania i potwierdzenia
   strictLock: boolean;
+  /** Ile godzin mija między prośbą a otwarciem ustawień. */
+  lockDelayHours: number;
 
   // 13. Limity czasu. Godziny trzymamy jako minuty od północy (0-1439).
   entryGateEnabled: boolean;
@@ -108,6 +118,7 @@ export const DEFAULT_SETTINGS: TikTokUnhookSettings = {
   keepPlayingInBackground: true,
 
   strictLock: true,
+  lockDelayHours: 24,
 
   entryGateEnabled: false,
   entryGateSeconds: 10,
@@ -203,6 +214,11 @@ export function sanitizeSettings(raw: unknown): TikTokUnhookSettings {
   if (out.language !== 'en' && out.language !== 'pl') out.language = DEFAULT_SETTINGS.language;
   out.viralMinLikes = Math.max(0, Math.round(out.viralMinLikes));
   out.viralMinComments = Math.max(0, Math.round(out.viralMinComments));
+  out.lockDelayHours = clampInt(
+    out.lockDelayHours,
+    LOCK_DELAY_HOURS[0],
+    LOCK_DELAY_HOURS[LOCK_DELAY_HOURS.length - 1]!
+  );
   out.entryGateSeconds = clampInt(out.entryGateSeconds, 3, 120);
   out.dailyLimitMinutes = clampInt(out.dailyLimitMinutes, 1, 24 * 60);
   out.quietStart = clampInt(out.quietStart, 0, 24 * 60 - 1);
@@ -359,18 +375,43 @@ export interface GuardState {
   passUntil: number;
   /** Ile przepustek wzięto dzisiaj: od tego zależy długość kodu. */
   passCount: number;
+  /** Kiedy dojrzewa prośba o otwarcie ustawień. 0 = nie ma prośby. */
+  readyAt: number;
+  /** Do kiedy ustawienia są zamknięte bez możliwości proszenia o otwarcie. */
+  commitUntil: number;
+  /** Kiedy ochrona wraca sama po całkowitym wyłączeniu. 0 = nie dotyczy. */
+  resumeAt: number;
 }
+
+export const EMPTY_GUARD: GuardState = {
+  editUntil: 0,
+  ritualCount: 0,
+  passUntil: 0,
+  passCount: 0,
+  readyAt: 0,
+  commitUntil: 0,
+  resumeAt: 0,
+};
 
 type StoredGuard = Partial<GuardState> & { date?: string };
 
 function normalizeGuard(raw: unknown): GuardState {
   const stored = (raw && typeof raw === 'object' ? raw : {}) as StoredGuard;
   const sameDay = stored.date === todayKey();
+  const now = Date.now();
+  // Okno dłuższe, niż w ogóle się przyznaje, oznacza przestawiony zegar.
+  const within = (raw: unknown, longest: number): number => {
+    const until = pickTimestamp(raw);
+    return until - now > longest ? 0 : until;
+  };
   return {
-    editUntil: pickTimestamp(stored.editUntil),
+    editUntil: within(stored.editUntil, SETUP_WINDOW_MS),
     ritualCount: sameDay ? Math.max(0, Math.round(pickTimestamp(stored.ritualCount))) : 0,
-    passUntil: pickTimestamp(stored.passUntil),
+    passUntil: within(stored.passUntil, PASS_MS),
     passCount: sameDay ? Math.max(0, Math.round(pickTimestamp(stored.passCount))) : 0,
+    readyAt: pickTimestamp(stored.readyAt),
+    commitUntil: pickTimestamp(stored.commitUntil),
+    resumeAt: within(stored.resumeAt, OFF_MS),
   };
 }
 
@@ -379,10 +420,72 @@ export async function getGuardState(): Promise<GuardState> {
   return normalizeGuard(res?.[GUARD_KEY]);
 }
 
-export async function updateGuardState(patch: Partial<GuardState>): Promise<GuardState> {
-  const next = { ...(await getGuardState()), ...patch };
-  await writeArea('local', { [GUARD_KEY]: { ...next, date: todayKey() } });
-  return next;
+// Zmiany idą po kolei: dwie równoległe "odczytaj i dopisz" zgubiłyby jedną z nich
+// (np. otwarcie ustawień i termin powrotu ochrony zapisywane tym samym kliknięciem).
+let guardQueue: Promise<unknown> = Promise.resolve();
+
+export function updateGuardState(patch: Partial<GuardState>): Promise<GuardState> {
+  const run = async (): Promise<GuardState> => {
+    const next = { ...(await getGuardState()), ...patch };
+    await writeArea('local', { [GUARD_KEY]: { ...next, date: todayKey() } });
+    return next;
+  };
+  const result = guardQueue.then(run, run);
+  guardQueue = result;
+  return result;
+}
+
+// --- Pilnowanie czasu: powrót ochrony i cofnięty zegar ---
+
+const CLOCK_KEY = 'unhook_clock_v1';
+const RESTORE_KEY = 'unhook_restore_v1';
+/** Zegar przestawiony o ponad rok w przód to awaria, a nie próba obejścia. */
+const BROKEN_CLOCK_MS = 400 * 24 * 60 * 60 * 1000;
+
+/**
+ * Najpóźniejsza chwila, jaką rozszerzenie widziało. Prośbę i zamknięcie bez
+ * wyjścia liczymy od niej, więc cofnięcie zegara nie skraca czekania.
+ */
+export async function trustedNow(now = Date.now()): Promise<number> {
+  const res = await readArea('local', [CLOCK_KEY]);
+  return Math.max(now, pickTimestamp(res?.[CLOCK_KEY]));
+}
+
+/**
+ * Zapamiętuje ustawienia sprzed otwarcia zamka. Jeśli otwarto go przez
+ * przestawienie zegara w przód, cofnięcie zegara przywróci ten stan.
+ */
+export async function rememberProtectedSettings(settings: TikTokUnhookSettings): Promise<void> {
+  await writeArea('local', { [RESTORE_KEY]: { at: Date.now(), settings } });
+}
+
+/**
+ * Wołane co kilkanaście sekund ze strony oraz przy starcie popupu
+ * i przeglądarki.
+ * 1) Zamek otwarty "w przyszłości" i zegar cofnięty: przywraca ustawienia
+ *    sprzed otwarcia. Zwykła korekta zegara tu nie trafia.
+ * 2) Po tymczasowym wyłączeniu włącza ochronę z powrotem.
+ */
+export async function enforceTime(now = Date.now()): Promise<void> {
+  const res = await readArea('local', [CLOCK_KEY, RESTORE_KEY]);
+  if (!res) return;
+
+  const restore = res[RESTORE_KEY] as { at?: unknown; settings?: unknown } | null | undefined;
+  if (restore?.settings && clockWasTurnedBack(pickTimestamp(restore.at), now)) {
+    const { theme, language } = await getSettings();
+    await saveSettings({ ...sanitizeSettings(restore.settings), theme, language });
+    await writeArea('local', { [RESTORE_KEY]: null });
+    await updateGuardState({ readyAt: 0, editUntil: 0, resumeAt: 0 });
+  }
+
+  const seenAt = pickTimestamp(res[CLOCK_KEY]);
+  if (now > seenAt || seenAt - now > BROKEN_CLOCK_MS) await writeArea('local', { [CLOCK_KEY]: now });
+
+  const [settings, guard] = await Promise.all([getSettings(), getGuardState()]);
+  if (shouldResume(settings, guard, now)) {
+    await saveSettings({ ...settings, masterEnabled: true });
+    await updateGuardState({ resumeAt: 0, editUntil: 0 });
+  }
 }
 
 export function onGuardChange(callback: (state: GuardState) => void): () => void {

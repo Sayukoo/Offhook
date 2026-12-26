@@ -16,14 +16,20 @@ import { EDIT_WINDOW_MS } from '@/utils/guard';
 /** Co rytuał ma odblokować: całkowite wyłączenie czy pojedyncze poluzowanie. */
 export type DisarmMeta = {
   kind: 'off' | 'loosen';
-  /** Ile zdań trzeba przepisać. Rośnie z każdym rytuałem tego samego dnia. */
+  /** Najpierw prośba, a po odczekaniu potwierdzenie, które otwiera ustawienia. */
+  stage: 'request' | 'confirm';
+  /** Ile zdań trzeba przepisać. Rośnie z każdą prośbą tego samego dnia. */
   rounds: number;
+  /** Która to prośba dzisiaj. */
+  attempt: number;
+  /** Ile potrwa czekanie po złożeniu prośby, gotowe do pokazania. */
+  delay: string;
 };
 
 // Stan żyje tylko w pamięci okienka. Zamknięcie popupu niszczy stronę,
 // więc próba wyłączenia nie da się dokończyć "na raty".
 let session: DisarmSession | null = null;
-let meta: DisarmMeta = { kind: 'off', rounds: 1 };
+let meta: DisarmMeta = { kind: 'off', stage: 'request', rounds: 1, attempt: 1, delay: '' };
 let generation = 0;
 let tickId: number | null = null;
 let holdRaf: number | null = null;
@@ -102,9 +108,13 @@ export function mountDisarm(root: HTMLElement, deps: DisarmMountDeps): void {
   title.textContent = meta.kind === 'off' ? t.disarmTitleOff : t.disarmTitleLoosen;
 
   const reasonParts = [
-    meta.kind === 'off' ? t.disarmReasonOff : t.disarmReasonLoosen(Math.round(EDIT_WINDOW_MS / 60000)),
+    meta.stage === 'request'
+      ? t.disarmReasonRequest(meta.delay)
+      : meta.kind === 'off'
+        ? t.disarmReasonOff
+        : t.disarmReasonLoosen(Math.round(EDIT_WINDOW_MS / 60000)),
   ];
-  if (meta.rounds > 1) reasonParts.push(t.disarmRound(meta.rounds));
+  if (meta.stage === 'request' && meta.attempt > 1) reasonParts.push(t.disarmRound(meta.attempt));
 
   const reason = document.createElement('p');
   reason.className = 'text-[11.5px] leading-snug font-medium text-gray-700 dark:text-gray-200 -mt-1.5';

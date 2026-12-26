@@ -1,7 +1,21 @@
-import type { TikTokUnhookSettings } from './storage';
+import type { GuardState, TikTokUnhookSettings } from './storage';
 
-/** Po ukończonym rytuale ustawienia można zmieniać swobodnie przez tyle czasu. */
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+/** Gdy prośba dojrzeje i zostanie potwierdzona, ustawienia są otwarte przez tyle czasu. */
 export const EDIT_WINDOW_MS = 3 * 60 * 1000;
+/** Tyle czasu na odebranie dojrzałej prośby. Potem przepada i czekanie zaczyna się od nowa. */
+export const CLAIM_WINDOW_MS = HOUR_MS;
+/** Całkowite wyłączenie jest zawsze tymczasowe: po tym czasie ochrona wraca sama. */
+export const OFF_MS = 30 * MINUTE_MS;
+/** Ile godzin można ustawić jako czekanie między prośbą a otwarciem ustawień. */
+export const LOCK_DELAY_HOURS = [1, 3, 6, 12, 24, 48, 72, 168] as const;
+/** Na ile dni można zamknąć ustawienia bez możliwości proszenia o otwarcie. */
+export const COMMIT_DAYS = [1, 3, 7, 14, 30, 90] as const;
+/** Mniejsze cofnięcie zegara to zwykła korekta czasu z sieci, a nie próba obejścia. */
+export const CLOCK_TOLERANCE_MS = 10 * MINUTE_MS;
 /** Tyle samo swobody dostaje świeża instalacja, żeby dało się wszystko ustawić. */
 export const SETUP_WINDOW_MS = 10 * 60 * 1000;
 /** Przepustka zdejmuje blokadę limitu i cichych godzin na tyle czasu. */
@@ -46,6 +60,15 @@ const PROTECTIVE_SWITCHES = [
 export function isWeakening(prev: TikTokUnhookSettings, next: TikTokUnhookSettings): boolean {
   for (const key of PROTECTIVE_SWITCHES) {
     if (prev[key] && !next[key]) return true;
+  }
+  if (next.lockDelayHours < prev.lockDelayHours) return true;
+  // Progi obniżone do zera wyłączałyby filtr tak samo jak jego przełącznik.
+  if (
+    prev.viralFilterEnabled &&
+    next.viralFilterEnabled &&
+    (next.viralMinLikes < prev.viralMinLikes || next.viralMinComments < prev.viralMinComments)
+  ) {
+    return true;
   }
   if (prev.entryGateEnabled && next.entryGateEnabled && next.entryGateSeconds < prev.entryGateSeconds) {
     return true;
@@ -109,9 +132,56 @@ export function formatClock(minutes: number): string {
   return `${hours}:${mins}`;
 }
 
-/** Każdy kolejny rytuał tego samego dnia to o jedno zdanie więcej, do trzech. */
+/** Prośba o otwarcie to co najmniej trzy zdania, każda kolejna tego dnia o jedno więcej. */
 export function ritualRounds(completedToday: number): number {
-  return Math.min(3, 1 + Math.max(0, Math.floor(completedToday)));
+  return Math.min(6, 3 + Math.max(0, Math.floor(completedToday)));
+}
+
+/** Potwierdzenie po odczekaniu: jedno zdanie, żeby otwarcie nie było samym kliknięciem. */
+export const CONFIRM_ROUNDS = 1;
+
+export type LockPhase =
+  | { kind: 'open'; until: number }
+  | { kind: 'committed'; until: number }
+  | { kind: 'waiting'; readyAt: number }
+  | { kind: 'ready'; until: number }
+  | { kind: 'locked' };
+
+/** W jakim stanie jest zamek: od tego zależy, co zrobi próba osłabienia blokady. */
+export function lockPhase(
+  guard: Pick<GuardState, 'editUntil' | 'commitUntil' | 'readyAt'>,
+  now: number
+): LockPhase {
+  if (guard.editUntil > now) return { kind: 'open', until: guard.editUntil };
+  if (guard.commitUntil > now) return { kind: 'committed', until: guard.commitUntil };
+  if (guard.readyAt > now) return { kind: 'waiting', readyAt: guard.readyAt };
+  if (guard.readyAt > 0 && now < guard.readyAt + CLAIM_WINDOW_MS) {
+    return { kind: 'ready', until: guard.readyAt + CLAIM_WINDOW_MS };
+  }
+  return { kind: 'locked' };
+}
+
+export function requestReadyAt(now: number, delayHours: number): number {
+  return now + delayHours * HOUR_MS;
+}
+
+/** Zamknięcie bez wyjścia można tylko wydłużyć, nigdy skrócić. */
+export function commitUntilAfter(current: number, now: number, days: number): number {
+  return Math.max(current, now + days * DAY_MS);
+}
+
+/** Czy zegar pokazuje teraz chwilę wyraźnie wcześniejszą niż zapamiętane zdarzenie. */
+export function clockWasTurnedBack(eventAt: number, now: number): boolean {
+  return now < eventAt - CLOCK_TOLERANCE_MS;
+}
+
+/** Czy tymczasowe wyłączenie się skończyło i ochrona ma wrócić. */
+export function shouldResume(
+  settings: Pick<TikTokUnhookSettings, 'masterEnabled'>,
+  guard: Pick<GuardState, 'resumeAt'>,
+  now: number
+): boolean {
+  return !settings.masterEnabled && guard.resumeAt > 0 && now >= guard.resumeAt;
 }
 
 /** Każda kolejna przepustka tego samego dnia to dłuższy kod, do 90 znaków. */
